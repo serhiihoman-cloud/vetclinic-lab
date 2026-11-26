@@ -42,7 +42,8 @@ namespace VetClinic
                 switch (choice)
                 {
                     case "1":
-                        PrintAllVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, count);
+                        PrintAllVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                       count, species);
                         Pause();
                         break;
                     case "2":
@@ -95,6 +96,7 @@ namespace VetClinic
         }
 
         // Виводить усі збережені записи у вигляді вирівняної таблиці
+        // та підсумкову величину теми під нею
         static void PrintAllVisits(
             int[] ids,
             string[] petNames,
@@ -104,7 +106,8 @@ namespace VetClinic
             DateTime[] visitDates,
             string[] diagnoses,
             double[] costs,
-            int count)
+            int count,
+            string[] species)
         {
             if (count == 0)
             {
@@ -127,6 +130,40 @@ namespace VetClinic
 
             Console.WriteLine(new string('-', 93));
             Console.WriteLine($"Записів: {count}.");
+
+            // Рівень Б: підсумкова величина теми (кількість прийомів за видами тварин)
+            Console.Write("Кількість прийомів за видами тварин: ");
+            for (int s = 0; s < species.Length; s++)
+            {
+                int speciesCount = CountVisitsBySpecies(speciesIds, count, s + 1);
+                Console.Write($"{species[s]} — {speciesCount}");
+                if (s < species.Length - 1)
+                {
+                    Console.Write(", ");
+                }
+            }
+            Console.WriteLine(".");
+        }
+
+        // Рівень Б: окремий метод підрахунку підсумкової величини.
+        // Отримує масив кодів видів, кількість записів count і шуканий код виду; повертає число і нічого не виводить
+        static int CountVisitsBySpecies(int[] speciesIds, int count, int targetSpeciesId)
+        {
+            if (count <= 0)
+            {
+                return 0;
+            }
+
+            int total = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (speciesIds[i] == targetSpeciesId)
+                {
+                    total++;
+                }
+            }
+
+            return total;
         }
 
         // Додає новий запис про прийом у паралельні масиви.
