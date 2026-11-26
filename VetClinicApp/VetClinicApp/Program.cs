@@ -42,7 +42,7 @@ namespace VetClinic
                 switch (choice)
                 {
                     case "1":
-                        Console.WriteLine($"Зараз у сховищі записів: {count}. Таблицю буде додано у наступному кроці.");
+                        PrintAllVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, count);
                         Pause();
                         break;
                     case "2":
@@ -50,9 +50,14 @@ namespace VetClinic
                                  ref count, ref nextId, species);
                         Pause();
                         break;
-                    case "3": ShowAbout(); Pause(); break;
-                    case "4": ShowCostTable(); Pause(); break;
-                    case "5": ShowVisitsTable(species, days); Pause(); break;
+                    case "3":
+                        SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                   ref count, ref nextId);
+                        Pause();
+                        break;
+                    case "4": ShowAbout(); Pause(); break;
+                    case "5": ShowCostTable(); Pause(); break;
+                    case "6": ShowVisitsTable(species, days); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -67,9 +72,10 @@ namespace VetClinic
             Console.WriteLine("=== Ветеринарна клініка ===");
             Console.WriteLine("1 — показати всі записи");
             Console.WriteLine("2 — додати запис");
-            Console.WriteLine("3 — довідка про застосунок");
-            Console.WriteLine("4 — вартість прийому залежно від ваги тварини");
-            Console.WriteLine("5 — прийоми за видами тварин і днями тижня");
+            Console.WriteLine("3 — заповнити тестовими записами (6 шт.)");
+            Console.WriteLine("4 — довідка про застосунок");
+            Console.WriteLine("5 — вартість прийому залежно від ваги тварини");
+            Console.WriteLine("6 — прийоми за видами тварин і днями тижня");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -86,6 +92,41 @@ namespace VetClinic
             Console.WriteLine("\nНатисніть будь-яку клавішу...");
             Console.ReadKey(true);
             Console.Clear();
+        }
+
+        // Виводить усі збережені записи у вигляді вирівняної таблиці
+        static void PrintAllVisits(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            Console.WriteLine("=== Журнал прийомів ветеринарної клініки ===");
+            Console.WriteLine("Коди видів: 1 — Собаки, 2 — Коти, 3 — Птахи, 4 — Гризуни, 5 — Рептилії");
+            Console.WriteLine();
+
+            Console.WriteLine($"{"№",4}  {"Кличка",-12}{"Вид",4}  {"Вік",4}  {"Власник",-15}{"Дата",12}  {"Діагноз",-22}{"Вартість, грн",14}");
+            Console.WriteLine(new string('-', 93));
+
+            for (int i = 0; i < count; i++)
+            {
+                Console.WriteLine(
+                    $"{ids[i],4}  {petNames[i],-12}{speciesIds[i],4}  {ages[i],4}  {ownerLastNames[i],-15}{visitDates[i],12:dd.MM.yyyy}  {diagnoses[i],-22}{costs[i],14:F2}");
+            }
+
+            Console.WriteLine(new string('-', 93));
+            Console.WriteLine($"Записів: {count}.");
         }
 
         // Додає новий запис про прийом у паралельні масиви.
@@ -135,6 +176,69 @@ namespace VetClinic
             nextId++;
 
             Console.WriteLine($"\nДодано запис №{ids[count - 1]} (тварина: {petName}, власник: {ownerLastName}).");
+        }
+
+        // Заповнює сховище 6 готовими записами без запитань з клавіатури
+        static void SeedVisits(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            ref int count,
+            ref int nextId)
+        {
+            string[] samplePets = { "Рекс", "Мурка", "Кеша", "Барон", "Хома", "Шелдон" };
+            int[] sampleSpecies = { 1, 2, 3, 1, 4, 5 };
+            int[] sampleAges = { 4, 2, 1, 6, 1, 8 };
+            string[] sampleOwners = { "Коваленко", "Бондаренко", "Ткаченко", "Мельник", "Шевченко", "Кравчук" };
+            DateTime[] sampleDates =
+            {
+                new DateTime(2026, 11, 10),
+                new DateTime(2026, 11, 11),
+                new DateTime(2026, 11, 12),
+                new DateTime(2026, 11, 14),
+                new DateTime(2026, 11, 15),
+                new DateTime(2026, 11, 18)
+            };
+            string[] sampleDiagnoses =
+            {
+                "Планова вакцинація",
+                "Огляд та вітаміни",
+                "Корекція дзьоба",
+                "Лікування лапи",
+                "Застуда",
+                "Профілактика панцира"
+            };
+            double[] sampleCosts = { 650.0, 420.0, 350.0, 1150.0, 380.0, 500.0 };
+
+            int added = 0;
+            for (int i = 0; i < samplePets.Length; i++)
+            {
+                if (count == Capacity)
+                {
+                    Console.WriteLine("Сховище заповнене, решту тестових записів не додано.");
+                    break;
+                }
+
+                ids[count] = nextId;
+                petNames[count] = samplePets[i];
+                speciesIds[count] = sampleSpecies[i];
+                ages[count] = sampleAges[i];
+                ownerLastNames[count] = sampleOwners[i];
+                visitDates[count] = sampleDates[i];
+                diagnoses[count] = sampleDiagnoses[i];
+                costs[count] = sampleCosts[i];
+
+                count++;
+                nextId++;
+                added++;
+            }
+
+            Console.WriteLine($"Додано тестових записів: {added}. Усього в сховищі: {count}.");
         }
 
         // Довідка про тему, сутність і поля
