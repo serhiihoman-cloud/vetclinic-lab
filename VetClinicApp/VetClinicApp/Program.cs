@@ -52,13 +52,18 @@ namespace VetClinic
                         Pause();
                         break;
                     case "3":
+                        SearchVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                     count);
+                        Pause();
+                        break;
+                    case "4":
                         SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                                    ref count, ref nextId);
                         Pause();
                         break;
-                    case "4": ShowAbout(); Pause(); break;
-                    case "5": ShowCostTable(); Pause(); break;
-                    case "6": ShowVisitsTable(species, days); Pause(); break;
+                    case "5": ShowAbout(); Pause(); break;
+                    case "6": ShowCostTable(); Pause(); break;
+                    case "7": ShowVisitsTable(species, days); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -73,10 +78,11 @@ namespace VetClinic
             Console.WriteLine("=== Ветеринарна клініка ===");
             Console.WriteLine("1 — показати всі записи");
             Console.WriteLine("2 — додати запис");
-            Console.WriteLine("3 — заповнити тестовими записами (6 шт.)");
-            Console.WriteLine("4 — довідка про застосунок");
-            Console.WriteLine("5 — вартість прийому залежно від ваги тварини");
-            Console.WriteLine("6 — прийоми за видами тварин і днями тижня");
+            Console.WriteLine("3 — знайти за умовою");
+            Console.WriteLine("4 — заповнити тестовими записами (6 шт.)");
+            Console.WriteLine("5 — довідка про застосунок");
+            Console.WriteLine("6 — вартість прийому залежно від ваги тварини");
+            Console.WriteLine("7 — прийоми за видами тварин і днями тижня");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -93,6 +99,51 @@ namespace VetClinic
             Console.WriteLine("\nНатисніть будь-яку клавішу...");
             Console.ReadKey(true);
             Console.Clear();
+        }
+
+        // Лінійний пошук індексу запису за номером картки. Повертає -1, якщо запис не знайдено
+        static int FindIndexById(int[] ids, int count, int id)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (ids[i] == id)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        // Друкує шапку таблиці прийомів
+        static void PrintVisitsHeader()
+        {
+            Console.WriteLine("Коди видів: 1 — Собаки, 2 — Коти, 3 — Птахи, 4 — Гризуни, 5 — Рептилії");
+            Console.WriteLine();
+            Console.WriteLine($"{"№",4}  {"Кличка",-12}{"Вид",4}  {"Вік",4}  {"Власник",-15}{"Дата",12}  {"Діагноз",-22}{"Вартість, грн",14}");
+            Console.WriteLine(new string('-', 93));
+        }
+
+        // Друкує один рядок таблиці прийомів за індексом i
+        static void PrintVisitRow(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int i)
+        {
+            Console.WriteLine(
+                $"{ids[i],4}  {petNames[i],-12}{speciesIds[i],4}  {ages[i],4}  {ownerLastNames[i],-15}{visitDates[i],12:dd.MM.yyyy}  {diagnoses[i],-22}{costs[i],14:F2}");
+        }
+
+        // Друкує нижню лінію таблиці
+        static void PrintVisitsFooter()
+        {
+            Console.WriteLine(new string('-', 93));
         }
 
         // Виводить усі збережені записи у вигляді вирівняної таблиці
@@ -116,22 +167,17 @@ namespace VetClinic
             }
 
             Console.WriteLine("=== Журнал прийомів ветеринарної клініки ===");
-            Console.WriteLine("Коди видів: 1 — Собаки, 2 — Коти, 3 — Птахи, 4 — Гризуни, 5 — Рептилії");
-            Console.WriteLine();
-
-            Console.WriteLine($"{"№",4}  {"Кличка",-12}{"Вид",4}  {"Вік",4}  {"Власник",-15}{"Дата",12}  {"Діагноз",-22}{"Вартість, грн",14}");
-            Console.WriteLine(new string('-', 93));
+            PrintVisitsHeader();
 
             for (int i = 0; i < count; i++)
             {
-                Console.WriteLine(
-                    $"{ids[i],4}  {petNames[i],-12}{speciesIds[i],4}  {ages[i],4}  {ownerLastNames[i],-15}{visitDates[i],12:dd.MM.yyyy}  {diagnoses[i],-22}{costs[i],14:F2}");
+                PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, i);
             }
 
-            Console.WriteLine(new string('-', 93));
+            PrintVisitsFooter();
             Console.WriteLine($"Записів: {count}.");
 
-            // Рівень Б: підсумкова величина теми (кількість прийомів за видами тварин)
+            // Підсумкова величина теми (кількість прийомів за видами тварин)
             Console.Write("Кількість прийомів за видами тварин: ");
             for (int s = 0; s < species.Length; s++)
             {
@@ -145,8 +191,7 @@ namespace VetClinic
             Console.WriteLine(".");
         }
 
-        // Рівень Б: окремий метод підрахунку підсумкової величини.
-        // Отримує масив кодів видів, кількість записів count і шуканий код виду; повертає число і нічого не виводить
+        // Підраховує кількість прийомів для заданого коду виду тварини
         static int CountVisitsBySpecies(int[] speciesIds, int count, int targetSpeciesId)
         {
             if (count <= 0)
@@ -166,8 +211,142 @@ namespace VetClinic
             return total;
         }
 
-        // Додає новий запис про прийом у паралельні масиви.
-        // Спершу збирає й перевіряє всі поля в локальні змінні, і лише потім пише в масиви
+        // Пункт меню 3: вибір режиму пошуку (за текстом або за діапазоном вартості)
+        static void SearchVisits(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            Console.WriteLine("=== Пошук записів ===");
+            Console.WriteLine("1 — за частиною клички тварини");
+            Console.WriteLine("2 — за частиною прізвища власника");
+            Console.WriteLine("3 — за діапазоном вартості прийому");
+            int mode = ReadInt("Оберіть критерій пошуку", 1, 3);
+            Console.WriteLine();
+
+            if (mode == 1)
+            {
+                string query = ReadText("Введіть частину клички тварини: ");
+                SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  count, petNames, query);
+            }
+            else if (mode == 2)
+            {
+                string query = ReadText("Введіть частину прізвища власника: ");
+                SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  count, ownerLastNames, query);
+            }
+            else
+            {
+                SearchByCostRange(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  count);
+            }
+        }
+
+        // Пошук за входженням підрядка у вибране текстове поле
+        static void SearchByTextField(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int count,
+            string[] targetField,
+            string query)
+        {
+            int foundCount = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (targetField[i].Contains(query))
+                {
+                    if (foundCount == 0)
+                    {
+                        Console.WriteLine();
+                        PrintVisitsHeader();
+                    }
+
+                    PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, i);
+                    foundCount++;
+                }
+            }
+
+            if (foundCount == 0)
+            {
+                Console.WriteLine($"\nЗа запитом «{query}» нічого не знайдено.");
+            }
+            else
+            {
+                PrintVisitsFooter();
+                Console.WriteLine($"Знайдено записів: {foundCount}.");
+            }
+        }
+
+        // Пошук за числовим діапазоном вартості прийому [minCost; maxCost]
+        static void SearchByCostRange(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int count)
+        {
+            double minCost = ReadDouble("Мінімальна вартість, грн", 0, 100000);
+            double maxCost = ReadDouble("Максимальна вартість, грн", 0, 100000);
+
+            if (minCost > maxCost)
+            {
+                Console.WriteLine("Помилка: нижня межа не може бути більшою за верхню.");
+                return;
+            }
+
+            int foundCount = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (costs[i] >= minCost && costs[i] <= maxCost)
+                {
+                    if (foundCount == 0)
+                    {
+                        Console.WriteLine();
+                        PrintVisitsHeader();
+                    }
+
+                    PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, i);
+                    foundCount++;
+                }
+            }
+
+            if (foundCount == 0)
+            {
+                Console.WriteLine($"\nЗаписів із вартістю від {minCost:F2} до {maxCost:F2} грн не знайдено.");
+            }
+            else
+            {
+                PrintVisitsFooter();
+                Console.WriteLine($"Знайдено записів: {foundCount}.");
+            }
+        }
+
+        // Додає новий запис про прийом у паралельні масиви
         static void AddVisit(
             int[] ids,
             string[] petNames,
@@ -199,7 +378,6 @@ namespace VetClinic
             string diagnosis = ReadText("Діагноз: ");
             double cost = ReadDouble("Вартість прийому, грн", 0, 100000);
 
-            // Усі поля валідні — записуємо синхронно під індексом count
             ids[count] = nextId;
             petNames[count] = petName;
             speciesIds[count] = speciesId;
