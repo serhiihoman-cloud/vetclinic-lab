@@ -57,13 +57,23 @@ namespace VetClinic
                         Pause();
                         break;
                     case "4":
+                        EditVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  count, species);
+                        Pause();
+                        break;
+                    case "5":
+                        DeleteVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                    ref count);
+                        Pause();
+                        break;
+                    case "6":
                         SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                                    ref count, ref nextId);
                         Pause();
                         break;
-                    case "5": ShowAbout(); Pause(); break;
-                    case "6": ShowCostTable(); Pause(); break;
-                    case "7": ShowVisitsTable(species, days); Pause(); break;
+                    case "7": ShowAbout(); Pause(); break;
+                    case "8": ShowCostTable(); Pause(); break;
+                    case "9": ShowVisitsTable(species, days); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -79,10 +89,12 @@ namespace VetClinic
             Console.WriteLine("1 — показати всі записи");
             Console.WriteLine("2 — додати запис");
             Console.WriteLine("3 — знайти за умовою");
-            Console.WriteLine("4 — заповнити тестовими записами (6 шт.)");
-            Console.WriteLine("5 — довідка про застосунок");
-            Console.WriteLine("6 — вартість прийому залежно від ваги тварини");
-            Console.WriteLine("7 — прийоми за видами тварин і днями тижня");
+            Console.WriteLine("4 — змінити запис");
+            Console.WriteLine("5 — видалити запис");
+            Console.WriteLine("6 — заповнити тестовими записами (6 шт.)");
+            Console.WriteLine("7 — довідка про застосунок");
+            Console.WriteLine("8 — вартість прийому залежно від ваги тварини");
+            Console.WriteLine("9 — прийоми за видами тварин і днями тижня");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -344,6 +356,103 @@ namespace VetClinic
                 PrintVisitsFooter();
                 Console.WriteLine($"Знайдено записів: {foundCount}.");
             }
+        }
+
+        // Пункт меню 4: зміна полів існуючого запису за номером картки.
+        // Порожній Enter залишає значення поля без змін, номер картки не редагується
+        static void EditVisit(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int count,
+            string[] species)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            int id = ReadInt("Введіть номер картки для зміни", 1, int.MaxValue);
+            int index = FindIndexById(ids, count, id);
+
+            if (index == -1)
+            {
+                Console.WriteLine($"Запису з номером №{id} немає.");
+                return;
+            }
+
+            Console.WriteLine($"\n=== Редагування запису №{ids[index]} ===");
+            Console.WriteLine("Натисніть Enter, щоб залишити поточне значення (у квадратних дужках) без змін.");
+            Console.WriteLine("Довідник видів: 1 — Собаки, 2 — Коти, 3 — Птахи, 4 — Гризуни, 5 — Рептилії\n");
+
+            petNames[index] = ReadOptionalText("Кличка тварини", petNames[index]);
+            speciesIds[index] = ReadOptionalInt("Код виду тварини", 1, species.Length, speciesIds[index]);
+            ages[index] = ReadOptionalInt("Вік тварини (повних років)", 0, 40, ages[index]);
+            ownerLastNames[index] = ReadOptionalText("Прізвище власника", ownerLastNames[index]);
+            visitDates[index] = ReadOptionalDate("Дата прийому (дд.мм.рррр)", visitDates[index]);
+            diagnoses[index] = ReadOptionalText("Діагноз", diagnoses[index]);
+            costs[index] = ReadOptionalDouble("Вартість прийому, грн", 0, 100000, costs[index]);
+
+            Console.WriteLine($"\nЗапис №{ids[index]} успішно оновлено.");
+        }
+
+        // Пункт меню 5: видалення запису за номером зі зсувом усіх паралельних масивів вліво
+        static void DeleteVisit(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            ref int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            int id = ReadInt("Введіть номер картки для видалення", 1, int.MaxValue);
+            int index = FindIndexById(ids, count, id);
+
+            if (index == -1)
+            {
+                Console.WriteLine($"Запису №{id} немає.");
+                return;
+            }
+
+            Console.Write($"Справді видалити запис №{id} ({petNames[index]}, власник: {ownerLastNames[index]})? (так/ні): ");
+            string confirm = (Console.ReadLine() ?? "").Trim().ToLower();
+
+            if (confirm != "так")
+            {
+                Console.WriteLine("Видалення скасовано.");
+                return;
+            }
+
+            // Зсуваємо елементи всіх 8 паралельних масивів вліво в одному циклі до count - 1
+            for (int i = index; i < count - 1; i++)
+            {
+                ids[i] = ids[i + 1];
+                petNames[i] = petNames[i + 1];
+                speciesIds[i] = speciesIds[i + 1];
+                ages[i] = ages[i + 1];
+                ownerLastNames[i] = ownerLastNames[i + 1];
+                visitDates[i] = visitDates[i + 1];
+                diagnoses[i] = diagnoses[i + 1];
+                costs[i] = costs[i + 1];
+            }
+
+            count--;
+            Console.WriteLine($"Запис №{id} видалено. Лишилося записів: {count}.");
         }
 
         // Додає новий запис про прийом у паралельні масиви
@@ -656,6 +765,95 @@ namespace VetClinic
                     || double.IsNaN(value))
                 {
                     Console.WriteLine("Помилка: потрібно ввести число.");
+                    continue;
+                }
+                if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: число має бути від {min} до {max}.");
+                    continue;
+                }
+                return value;
+            }
+        }
+
+        // Необов'язковий текст для редагування: порожній Enter повертає поточне значення
+        static string ReadOptionalText(string prompt, string currentValue)
+        {
+            Console.Write($"{prompt} [{currentValue}]: ");
+            string text = (Console.ReadLine() ?? "").Trim();
+            return text.Length > 0 ? text : currentValue;
+        }
+
+        // Необов'язкове ціле число для редагування: порожній Enter повертає поточне значення
+        static int ReadOptionalInt(string prompt, int min, int max, int currentValue)
+        {
+            while (true)
+            {
+                Console.Write($"{prompt} (від {min} до {max}) [{currentValue}]: ");
+                string text = (Console.ReadLine() ?? "").Trim();
+
+                if (text.Length == 0)
+                {
+                    return currentValue;
+                }
+                if (!int.TryParse(text, out int value))
+                {
+                    Console.WriteLine("Помилка: потрібно ввести ціле число або натиснути Enter.");
+                    continue;
+                }
+                if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: число має бути від {min} до {max}.");
+                    continue;
+                }
+                return value;
+            }
+        }
+
+        // Необов'язкова дата для редагування: порожній Enter повертає поточне значення
+        static DateTime ReadOptionalDate(string prompt, DateTime currentValue)
+        {
+            while (true)
+            {
+                Console.Write($"{prompt} [{currentValue:dd.MM.yyyy}]: ");
+                string text = (Console.ReadLine() ?? "").Trim();
+
+                if (text.Length == 0)
+                {
+                    return currentValue;
+                }
+                if (!DateTime.TryParseExact(text, "dd.MM.yyyy", CultureInfo.InvariantCulture,
+                                            DateTimeStyles.None, out DateTime date))
+                {
+                    Console.WriteLine("Помилка: введіть дату у форматі дд.мм.рррр або натисніть Enter.");
+                    continue;
+                }
+                if (date.Year < 2000 || date.Year > 2100)
+                {
+                    Console.WriteLine("Помилка: рік має бути в межах від 2000 до 2100.");
+                    continue;
+                }
+                return date;
+            }
+        }
+
+        // Необов'язкове дробове число для редагування: порожній Enter повертає поточне значення
+        static double ReadOptionalDouble(string prompt, double min, double max, double currentValue)
+        {
+            while (true)
+            {
+                Console.Write($"{prompt} (від {min} до {max}) [{currentValue:F2}]: ");
+                string text = (Console.ReadLine() ?? "").Trim();
+
+                if (text.Length == 0)
+                {
+                    return currentValue;
+                }
+                if (!double.TryParse(text.Replace(',', '.'), NumberStyles.Float,
+                                     CultureInfo.InvariantCulture, out double value)
+                    || double.IsNaN(value))
+                {
+                    Console.WriteLine("Помилка: потрібно ввести число або натиснути Enter.");
                     continue;
                 }
                 if (value < min || value > max)
