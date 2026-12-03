@@ -67,13 +67,17 @@ namespace VetClinic
                         Pause();
                         break;
                     case "6":
+                        ShowSummary(ids, speciesIds, costs, count, species);
+                        Pause();
+                        break;
+                    case "7":
                         SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                                    ref count, ref nextId);
                         Pause();
                         break;
-                    case "7": ShowAbout(); Pause(); break;
-                    case "8": ShowCostTable(); Pause(); break;
-                    case "9": ShowVisitsTable(species, days); Pause(); break;
+                    case "8": ShowAbout(); Pause(); break;
+                    case "9": ShowCostTable(); Pause(); break;
+                    case "10": ShowVisitsTable(species, days); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -91,10 +95,11 @@ namespace VetClinic
             Console.WriteLine("3 — знайти за умовою");
             Console.WriteLine("4 — змінити запис");
             Console.WriteLine("5 — видалити запис");
-            Console.WriteLine("6 — заповнити тестовими записами (6 шт.)");
-            Console.WriteLine("7 — довідка про застосунок");
-            Console.WriteLine("8 — вартість прийому залежно від ваги тварини");
-            Console.WriteLine("9 — прийоми за видами тварин і днями тижня");
+            Console.WriteLine("6 — підсумки за записами");
+            Console.WriteLine("7 — заповнити тестовими записами (6 шт.)");
+            Console.WriteLine("8 — довідка про застосунок");
+            Console.WriteLine("9 — вартість прийому залежно від ваги тварини");
+            Console.WriteLine("10 — прийоми за видами тварин і днями тижня");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -453,6 +458,98 @@ namespace VetClinic
 
             count--;
             Console.WriteLine($"Запис №{id} видалено. Лишилося записів: {count}.");
+        }
+
+        // Рівень Б: рахує всі підсумкові показники за ОДИН прохід циклу і віддає їх через out-параметри.
+        // Нічого не виводить у консоль; повертає false, якщо сховище порожнє
+        static bool CalculateSummary(
+            int[] ids,
+            int[] speciesIds,
+            double[] costs,
+            int count,
+            int speciesCount,
+            out int[] countsBySpecies,
+            out double minCost,
+            out int minCostId,
+            out double maxCost,
+            out int maxCostId,
+            out double averageCost)
+        {
+            countsBySpecies = new int[speciesCount];
+
+            if (count <= 0)
+            {
+                minCost = 0;
+                minCostId = 0;
+                maxCost = 0;
+                maxCostId = 0;
+                averageCost = 0;
+                return false;
+            }
+
+            // Початкові значення мінімуму й максимуму беремо з першого елемента (індекс 0)
+            minCost = costs[0];
+            minCostId = ids[0];
+            maxCost = costs[0];
+            maxCostId = ids[0];
+            double sumCost = 0;
+
+            // Усі підсумки обчислюються в одному проході масиву
+            for (int i = 0; i < count; i++)
+            {
+                int speciesIndex = speciesIds[i] - 1;
+                if (speciesIndex >= 0 && speciesIndex < speciesCount)
+                {
+                    countsBySpecies[speciesIndex]++;
+                }
+
+                if (costs[i] < minCost)
+                {
+                    minCost = costs[i];
+                    minCostId = ids[i];
+                }
+
+                if (costs[i] > maxCost)
+                {
+                    maxCost = costs[i];
+                    maxCostId = ids[i];
+                }
+
+                sumCost += costs[i];
+            }
+
+            averageCost = sumCost / count;
+            return true;
+        }
+
+        // Пункт меню 6 (Рівень Б): викликає CalculateSummary та виводить підсумки на екран
+        static void ShowSummary(
+            int[] ids,
+            int[] speciesIds,
+            double[] costs,
+            int count,
+            string[] species)
+        {
+            if (!CalculateSummary(ids, speciesIds, costs, count, species.Length,
+                                  out int[] countsBySpecies, out double minCost, out int minCostId,
+                                  out double maxCost, out int maxCostId, out double averageCost))
+            {
+                Console.WriteLine("Сховище порожнє, підсумків немає.");
+                return;
+            }
+
+            Console.WriteLine("=== Підсумки за записами прийомів ===");
+            Console.WriteLine($"Кількість записів:        {count}");
+            Console.WriteLine($"Найдорожчий прийом:       {maxCost:F2} грн (запис №{maxCostId})");
+            Console.WriteLine($"Найдешевший прийом:       {minCost:F2} грн (запис №{minCostId})");
+            Console.WriteLine($"Середня вартість прийому: {averageCost:F2} грн");
+            Console.WriteLine();
+            Console.WriteLine("Кількість прийомів за видами тварин (підсумкова величина теми):");
+
+            for (int s = 0; s < species.Length; s++)
+            {
+                Console.WriteLine($"  {species[s],-10}: {countsBySpecies[s]}");
+            }
         }
 
         // Додає новий запис про прийом у паралельні масиви
