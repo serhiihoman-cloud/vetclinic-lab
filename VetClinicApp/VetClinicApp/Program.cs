@@ -55,17 +55,17 @@ namespace VetClinic
                         break;
                     case "2":
                         AddVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                 ref count, ref nextId, catIds, catCount);
+                                 ref count, ref nextId, catIds, catNames, catActive, catCount);
                         Pause();
                         break;
                     case "3":
                         SearchVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                     count);
+                                     count, catIds, catNames, catCount);
                         Pause();
                         break;
                     case "4":
                         EditVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                  count, catIds, catCount);
+                                  count, catIds, catNames, catActive, catCount);
                         Pause();
                         break;
                     case "5":
@@ -154,6 +154,108 @@ namespace VetClinic
         {
             int index = FindCategoryIndexById(catIds, catCount, id);
             return index >= 0 ? catNames[index] : "(невідомий)";
+        }
+
+        // Перевіряє, чи є в довіднику хоча б одна активна позиція
+        static bool HasActiveCategory(bool[] catActive, int catCount)
+        {
+            for (int i = 0; i < catCount; i++)
+            {
+                if (catActive[i])
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Виводить перелік лише активних позицій довідника для вибору під час введення запису
+        static void PrintActiveSpeciesOptions(int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        {
+            Console.WriteLine("Доступні види тварин:");
+            for (int i = 0; i < catCount; i++)
+            {
+                if (catActive[i])
+                {
+                    Console.WriteLine($"  {catIds[i]} — {catNames[i]}");
+                }
+            }
+        }
+
+        // Зчитує код виду тварини з перевіркою, що така позиція існує в довіднику і не вимкнена
+        static int ReadActiveCategoryId(string prompt, int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = (Console.ReadLine() ?? "").Trim();
+
+                if (!int.TryParse(text, out int id))
+                {
+                    Console.WriteLine("Помилка: потрібно ввести числовий код виду зі списку.");
+                    continue;
+                }
+
+                int index = FindCategoryIndexById(catIds, catCount, id);
+                if (index == -1)
+                {
+                    Console.WriteLine($"Помилка: виду з кодом №{id} не існує в довіднику.");
+                    continue;
+                }
+
+                if (!catActive[index])
+                {
+                    Console.WriteLine($"Помилка: вид «{catNames[index]}» (код №{id}) вимкнений, оберіть активний вид.");
+                    continue;
+                }
+
+                return id;
+            }
+        }
+
+        // Необов'язковий вибір активного виду при редагуванні: порожній Enter залишає поточний код
+        static int ReadOptionalActiveCategoryId(
+            string prompt,
+            int[] catIds,
+            string[] catNames,
+            bool[] catActive,
+            int catCount,
+            int currentId)
+        {
+            string currentName = GetCategoryName(catIds, catNames, catCount, currentId);
+
+            while (true)
+            {
+                Console.Write($"{prompt} [{currentId} — {currentName}]: ");
+                string text = (Console.ReadLine() ?? "").Trim();
+
+                if (text.Length == 0)
+                {
+                    return currentId;
+                }
+
+                if (!int.TryParse(text, out int id))
+                {
+                    Console.WriteLine("Помилка: потрібно ввести числовий код виду або натиснути Enter.");
+                    continue;
+                }
+
+                int index = FindCategoryIndexById(catIds, catCount, id);
+                if (index == -1)
+                {
+                    Console.WriteLine($"Помилка: виду з кодом №{id} не існує в довіднику.");
+                    continue;
+                }
+
+                if (!catActive[index])
+                {
+                    Console.WriteLine($"Помилка: вид «{catNames[index]}» (код №{id}) вимкнений, оберіть активний вид.");
+                    continue;
+                }
+
+                return id;
+            }
         }
 
         // Підменю керування довідником «Вид» тварини (перегляд, додавання, вимкнення)
@@ -287,14 +389,14 @@ namespace VetClinic
             return -1;
         }
 
-        // Друкує шапку таблиці прийомів
+        // Друкує шапку таблиці прийомів (стовпець «Вид» виводить назву з довідника)
         static void PrintVisitsHeader()
         {
-            Console.WriteLine($"{"№",4}  {"Кличка",-12}{"Вид",4}  {"Вік",4}  {"Власник",-15}{"Дата",12}  {"Діагноз",-22}{"Вартість, грн",14}");
-            Console.WriteLine(new string('-', 93));
+            Console.WriteLine($"{"№",4}  {"Кличка",-12}{"Вид",-12}{"Вік",4}  {"Власник",-15}{"Дата",12}  {"Діагноз",-22}{"Вартість, грн",14}");
+            Console.WriteLine(new string('-', 101));
         }
 
-        // Друкує один рядок таблиці прийомів за індексом i
+        // Друкує один рядок таблиці прийомів за індексом i, підставляючи назву виду замість коду
         static void PrintVisitRow(
             int[] ids,
             string[] petNames,
@@ -304,16 +406,20 @@ namespace VetClinic
             DateTime[] visitDates,
             string[] diagnoses,
             double[] costs,
-            int i)
+            int i,
+            int[] catIds,
+            string[] catNames,
+            int catCount)
         {
+            string speciesName = GetCategoryName(catIds, catNames, catCount, speciesIds[i]);
             Console.WriteLine(
-                $"{ids[i],4}  {petNames[i],-12}{speciesIds[i],4}  {ages[i],4}  {ownerLastNames[i],-15}{visitDates[i],12:dd.MM.yyyy}  {diagnoses[i],-22}{costs[i],14:F2}");
+                $"{ids[i],4}  {petNames[i],-12}{speciesName,-12}{ages[i],4}  {ownerLastNames[i],-15}{visitDates[i],12:dd.MM.yyyy}  {diagnoses[i],-22}{costs[i],14:F2}");
         }
 
         // Друкує нижню лінію таблиці
         static void PrintVisitsFooter()
         {
-            Console.WriteLine(new string('-', 93));
+            Console.WriteLine(new string('-', 101));
         }
 
         // Виводить усі збережені записи у вигляді вирівняної таблиці
@@ -342,7 +448,8 @@ namespace VetClinic
 
             for (int i = 0; i < count; i++)
             {
-                PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, i);
+                PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                              i, catIds, catNames, catCount);
             }
 
             PrintVisitsFooter();
@@ -394,7 +501,10 @@ namespace VetClinic
             DateTime[] visitDates,
             string[] diagnoses,
             double[] costs,
-            int count)
+            int count,
+            int[] catIds,
+            string[] catNames,
+            int catCount)
         {
             if (count == 0)
             {
@@ -413,18 +523,18 @@ namespace VetClinic
             {
                 string query = ReadText("Введіть частину клички тварини: ");
                 SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                  count, petNames, query);
+                                  count, petNames, query, catIds, catNames, catCount);
             }
             else if (mode == 2)
             {
                 string query = ReadText("Введіть частину прізвища власника: ");
                 SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                  count, ownerLastNames, query);
+                                  count, ownerLastNames, query, catIds, catNames, catCount);
             }
             else
             {
                 SearchByCostRange(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                  count);
+                                  count, catIds, catNames, catCount);
             }
         }
 
@@ -439,7 +549,10 @@ namespace VetClinic
             double[] costs,
             int count,
             string[] targetField,
-            string query)
+            string query,
+            int[] catIds,
+            string[] catNames,
+            int catCount)
         {
             int foundCount = 0;
 
@@ -453,7 +566,8 @@ namespace VetClinic
                         PrintVisitsHeader();
                     }
 
-                    PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, i);
+                    PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  i, catIds, catNames, catCount);
                     foundCount++;
                 }
             }
@@ -478,7 +592,10 @@ namespace VetClinic
             DateTime[] visitDates,
             string[] diagnoses,
             double[] costs,
-            int count)
+            int count,
+            int[] catIds,
+            string[] catNames,
+            int catCount)
         {
             double minCost = ReadDouble("Мінімальна вартість, грн", 0, 100000);
             double maxCost = ReadDouble("Максимальна вартість, грн", 0, 100000);
@@ -501,7 +618,8 @@ namespace VetClinic
                         PrintVisitsHeader();
                     }
 
-                    PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, i);
+                    PrintVisitRow(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  i, catIds, catNames, catCount);
                     foundCount++;
                 }
             }
@@ -517,7 +635,7 @@ namespace VetClinic
             }
         }
 
-        // Зміна полів існуючого запису за номером картки
+        // Зміна полів існуючого запису за номером картки (показує активні позиції довідника)
         static void EditVisit(
             int[] ids,
             string[] petNames,
@@ -529,6 +647,8 @@ namespace VetClinic
             double[] costs,
             int count,
             int[] catIds,
+            string[] catNames,
+            bool[] catActive,
             int catCount)
         {
             if (count == 0)
@@ -546,13 +666,22 @@ namespace VetClinic
                 return;
             }
 
-            int maxCatId = catCount > 0 ? catIds[catCount - 1] : 20;
-
             Console.WriteLine($"\n=== Редагування запису №{ids[index]} ===");
             Console.WriteLine("Натисніть Enter, щоб залишити поточне значення (у квадратних дужках) без змін.\n");
 
             petNames[index] = ReadOptionalText("Кличка тварини", petNames[index]);
-            speciesIds[index] = ReadOptionalInt("Код виду тварини", 1, maxCatId, speciesIds[index]);
+
+            if (HasActiveCategory(catActive, catCount))
+            {
+                PrintActiveSpeciesOptions(catIds, catNames, catActive, catCount);
+                speciesIds[index] = ReadOptionalActiveCategoryId(
+                    "Код виду тварини", catIds, catNames, catActive, catCount, speciesIds[index]);
+            }
+            else
+            {
+                Console.WriteLine("У довіднику немає активних видів — поле виду залишено без змін.");
+            }
+
             ages[index] = ReadOptionalInt("Вік тварини (повних років)", 0, 40, ages[index]);
             ownerLastNames[index] = ReadOptionalText("Прізвище власника", ownerLastNames[index]);
             visitDates[index] = ReadOptionalDate("Дата прийому (дд.мм.рррр)", visitDates[index]);
@@ -709,7 +838,7 @@ namespace VetClinic
             }
         }
 
-        // Додає новий запис про прийом у паралельні масиви
+        // Додає новий запис про прийом: показує лише активні позиції довідника та перевіряє вибір
         static void AddVisit(
             int[] ids,
             string[] petNames,
@@ -722,6 +851,8 @@ namespace VetClinic
             ref int count,
             ref int nextId,
             int[] catIds,
+            string[] catNames,
+            bool[] catActive,
             int catCount)
         {
             if (count == Capacity)
@@ -730,11 +861,18 @@ namespace VetClinic
                 return;
             }
 
-            int maxCatId = catCount > 0 ? catIds[catCount - 1] : 20;
+            if (!HasActiveCategory(catActive, catCount))
+            {
+                Console.WriteLine("Немає активних видів у довіднику. Спочатку додайте вид у пункті 7.");
+                return;
+            }
 
             Console.WriteLine("=== Новий запис на прийом ===");
             string petName = ReadText("Кличка тварини: ");
-            int speciesId = ReadInt("Код виду тварини", 1, maxCatId);
+
+            PrintActiveSpeciesOptions(catIds, catNames, catActive, catCount);
+            int speciesId = ReadActiveCategoryId("Оберіть код виду тварини: ", catIds, catNames, catActive, catCount);
+
             int age = ReadInt("Вік тварини (повних років)", 0, 40);
             string ownerLastName = ReadText("Прізвище власника: ");
             DateTime visitDate = ReadDate("Дата прийому (дд.мм.рррр): ");
@@ -753,7 +891,8 @@ namespace VetClinic
             count++;
             nextId++;
 
-            Console.WriteLine($"\nДодано запис №{ids[count - 1]} (тварина: {petName}, власник: {ownerLastName}).");
+            string speciesName = GetCategoryName(catIds, catNames, catCount, speciesId);
+            Console.WriteLine($"\nДодано запис №{ids[count - 1]} ({speciesName}, кличка: {petName}, власник: {ownerLastName}).");
         }
 
         // Заповнює довідник (якщо порожній) та додає 6 тестових записів прийомів
@@ -788,6 +927,12 @@ namespace VetClinic
                 Console.WriteLine("Довідник видів заповнено 5 базовими позиціями.");
             }
 
+            if (!HasActiveCategory(catActive, catCount))
+            {
+                Console.WriteLine("У довіднику немає активних видів для створення тестових записів.");
+                return;
+            }
+
             string[] samplePets = { "Рекс", "Мурка", "Кеша", "Барон", "Хома", "Шелдон" };
             int[] sampleAges = { 4, 2, 1, 6, 1, 8 };
             string[] sampleOwners = { "Коваленко", "Бондаренко", "Ткаченко", "Мельник", "Шевченко", "Кравчук" };
@@ -820,9 +965,27 @@ namespace VetClinic
                     break;
                 }
 
+                // Підбираємо активний вид із довідника по колу
+                int chosenCatId = catIds[0];
+                int activeSeen = 0;
+                int targetSlot = i;
+                for (int attempt = 0; attempt < catCount * (i + 1); attempt++)
+                {
+                    int idx = attempt % catCount;
+                    if (catActive[idx])
+                    {
+                        if (activeSeen == targetSlot)
+                        {
+                            chosenCatId = catIds[idx];
+                            break;
+                        }
+                        activeSeen++;
+                    }
+                }
+
                 ids[count] = nextId;
                 petNames[count] = samplePets[i];
-                speciesIds[count] = catIds[i % catCount];
+                speciesIds[count] = chosenCatId;
                 ages[count] = sampleAges[i];
                 ownerLastNames[count] = sampleOwners[i];
                 visitDates[count] = sampleDates[i];
@@ -859,7 +1022,6 @@ namespace VetClinic
             Console.WriteLine("Поля довідника «Вид»: код (int), назва (string), чи активний (bool).");
         }
 
-        // Питає межі й крок, потім викликає табулювання
         static void ShowCostTable()
         {
             double start = ReadDouble("Початок проміжку ваги, кг", 0.1, 50);
@@ -870,7 +1032,6 @@ namespace VetClinic
             PrintCostTable(start, end, step);
         }
 
-        // Табулювання вартості прийому залежно від ваги тварини
         static void PrintCostTable(double start, double end, double step)
         {
             if (step <= 0)
@@ -902,7 +1063,6 @@ namespace VetClinic
             return consultationFee + medicineCost;
         }
 
-        // Питає розміри таблиці розкладу за видами й днями та викликає виведення
         static void ShowVisitsTable(string[] catNames, int catCount, string[] days)
         {
             if (catCount == 0)
