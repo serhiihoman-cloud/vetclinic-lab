@@ -74,7 +74,7 @@ namespace VetClinic
                         Pause();
                         break;
                     case "6":
-                        Console.WriteLine("Зведена таблиця буде додана у наступному кроці.");
+                        ShowPivotTable(speciesIds, visitDates, costs, count, catIds, catNames, catActive, catCount);
                         Pause();
                         break;
                     case "7":
@@ -110,7 +110,7 @@ namespace VetClinic
             Console.WriteLine("3 — знайти за умовою");
             Console.WriteLine("4 — змінити запис");
             Console.WriteLine("5 — видалити запис");
-            Console.WriteLine("6 — зведена таблиця (буде у коміті 3)");
+            Console.WriteLine("6 — зведена таблиця");
             Console.WriteLine("7 — довідник видів тварин");
             Console.WriteLine("8 — підсумки за записами");
             Console.WriteLine("9 — заповнити тестовими записами");
@@ -255,6 +255,179 @@ namespace VetClinic
                 }
 
                 return id;
+            }
+        }
+
+        // Пункт меню 6 (Рівень А + Рівень Б): будує та виводить зведену таблицю «Вид тварини × Місяць»
+        // з перемикачем режиму (кількість прийомів або сума вартості) і підсумками по краях
+        static void ShowPivotTable(
+            int[] speciesIds,
+            DateTime[] visitDates,
+            double[] costs,
+            int count,
+            int[] catIds,
+            string[] catNames,
+            bool[] catActive,
+            int catCount)
+        {
+            if (catCount == 0)
+            {
+                Console.WriteLine("Довідник видів порожній. Спочатку додайте види у пункті 7.");
+                return;
+            }
+
+            if (count == 0)
+            {
+                Console.WriteLine("Записів прийомів поки немає, зведену таблицю будувати ні з чого.");
+                return;
+            }
+
+            Console.WriteLine("=== Зведена таблиця «Вид тварини × Місяць» ===");
+            Console.WriteLine("1 — кількість прийомів");
+            Console.WriteLine("2 — сума вартості прийомів, грн");
+            int mode = ReadInt("Оберіть режим відображення", 1, 2);
+            bool sumMode = (mode == 2);
+            Console.WriteLine();
+
+            // Будуємо двовимірний масив одним методом із параметром sumMode
+            double[,] grid = BuildPivotGrid(speciesIds, visitDates, costs, count, catIds, catCount, sumMode);
+
+            // Виводимо таблицю одним методом із параметром sumMode
+            PrintPivotTable(grid, catNames, catActive, sumMode);
+        }
+
+        // Будує двовимірний масив [catCount, 12]:
+        // якщо sumMode == false — рахує кількість записів, якщо true — суму вартості прийомів.
+        // Нічого не виводить у консоль, лише заповнює та повертає сітку
+        static double[,] BuildPivotGrid(
+            int[] speciesIds,
+            DateTime[] visitDates,
+            double[] costs,
+            int count,
+            int[] catIds,
+            int catCount,
+            bool sumMode)
+        {
+            double[,] grid = new double[catCount, 12];
+
+            for (int k = 0; k < count; k++)
+            {
+                int row = FindCategoryIndexById(catIds, catCount, speciesIds[k]);
+                int col = visitDates[k].Month - 1; // місяці 1..12 -> індекси 0..11
+
+                if (row >= 0 && col >= 0 && col < 12)
+                {
+                    grid[row, col] += sumMode ? costs[k] : 1;
+                }
+            }
+
+            return grid;
+        }
+
+        // Виводить двовимірну зведену таблицю з підсумками рядків, стовпців, загальним підсумком
+        // та перевіркою, що сума підсумків рядків дорівнює сумі підсумків стовпців
+        static void PrintPivotTable(double[,] grid, string[] catNames, bool[] catActive, bool sumMode)
+        {
+            string[] months = { "Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру" };
+
+            int rows = grid.GetLength(0);
+            int cols = grid.GetLength(1);
+            int cellWidth = sumMode ? 8 : 6;
+            int totalWidth = sumMode ? 10 : 8;
+            int lineWidth = 14 + cellWidth * cols + totalWidth;
+
+            Console.WriteLine(sumMode
+                ? "Зведена таблиця: сума вартості прийомів за видами тварин і місяцями (грн)"
+                : "Зведена таблиця: кількість прийомів за видами тварин і місяцями");
+            Console.WriteLine();
+
+            // Шапка таблиці
+            Console.Write("{0,-14}", "Вид");
+            for (int c = 0; c < cols; c++)
+            {
+                Console.Write($"{{0,{cellWidth}}}", months[c]);
+            }
+            Console.WriteLine($"{{0,{totalWidth}}}", "Усього");
+            Console.WriteLine(new string('-', lineWidth));
+
+            double[] colTotals = new double[cols];
+            double sumOfRowTotals = 0;
+
+            for (int r = 0; r < rows; r++)
+            {
+                double rowTotal = 0; // підсумок рядка оголошуємо всередині зовнішнього циклу
+                string label = catActive[r] ? catNames[r] : $"{catNames[r]}*";
+                Console.Write("{0,-14}", label);
+
+                for (int c = 0; c < cols; c++)
+                {
+                    double val = grid[r, c];
+                    rowTotal += val;
+                    colTotals[c] += val;
+
+                    if (sumMode)
+                    {
+                        Console.Write($"{val,8:F2}");
+                    }
+                    else
+                    {
+                        Console.Write($"{val,6:F0}");
+                    }
+                }
+
+                if (sumMode)
+                {
+                    Console.WriteLine($"{rowTotal,10:F2}");
+                }
+                else
+                {
+                    Console.WriteLine($"{rowTotal,8:F0}");
+                }
+
+                sumOfRowTotals += rowTotal;
+            }
+
+            // Нижній рядок підсумків по стовпцях і загальний підсумок у правому нижньому куті
+            Console.WriteLine(new string('-', lineWidth));
+            Console.Write("{0,-14}", "Усього");
+
+            double sumOfColTotals = 0;
+            for (int c = 0; c < cols; c++)
+            {
+                sumOfColTotals += colTotals[c];
+                if (sumMode)
+                {
+                    Console.Write($"{colTotals[c],8:F2}");
+                }
+                else
+                {
+                    Console.Write($"{colTotals[c],6:F0}");
+                }
+            }
+
+            if (sumMode)
+            {
+                Console.WriteLine($"{sumOfRowTotals,10:F2}");
+            }
+            else
+            {
+                Console.WriteLine($"{sumOfRowTotals,8:F0}");
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("* — позиція вимкнена в довіднику, але її історичні дані збережено.");
+
+            // Перевірка збігу суми підсумків рядків і суми підсумків стовпців
+            bool matches = Math.Abs(sumOfRowTotals - sumOfColTotals) < 1e-6;
+            if (sumMode)
+            {
+                Console.WriteLine(
+                    $"Перевірка підсумків: сума по рядках = {sumOfRowTotals:F2} грн, сума по стовпцях = {sumOfColTotals:F2} грн ({(matches ? "збігаються" : "помилка")}).");
+            }
+            else
+            {
+                Console.WriteLine(
+                    $"Перевірка підсумків: сума по рядках = {sumOfRowTotals:F0}, сума по стовпцях = {sumOfColTotals:F0} ({(matches ? "збігаються" : "помилка")}).");
             }
         }
 
