@@ -587,7 +587,6 @@ namespace VetClinic
             }
         }
 
-        // Виводить усі позиції довідника із застосуванням Fit для вирівнювання стовпців
         static void PrintAllSpecies(int[] catIds, string[] catNames, bool[] catActive, int catCount)
         {
             if (catCount == 0)
@@ -686,14 +685,12 @@ namespace VetClinic
             return -1;
         }
 
-        // Друкує шапку таблиці прийомів із фіксованою шириною стовпців (107 символів)
         static void PrintVisitsHeader()
         {
             Console.WriteLine($"{"№",4}  {"Кличка",-12}  {"Вид",-12}  {"Вік",4}  {"Власник",-15}  {"Дата",10}  {"Діагноз",-22}  {"Вартість, грн",14}");
             Console.WriteLine(new string('-', 107));
         }
 
-        // Друкує один рядок таблиці прийомів, обрізаючи задовгі поля через Fit
         static void PrintVisitRow(
             int[] ids,
             string[] petNames,
@@ -785,6 +782,25 @@ namespace VetClinic
             return total;
         }
 
+        // Перевіряє збіг тексту без урахування регістру:
+        // або з початку рядка (StartsWith), або будь-де в рядку (IndexOf >= 0)
+        static bool MatchesText(string text, string query, bool startsWithOnly)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(query))
+            {
+                return false;
+            }
+
+            if (startsWithOnly)
+            {
+                return text.StartsWith(query, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Пункт меню 3: пошук без урахування регістру й зайвих пробілів,
+        // пошук за всіма текстовими полями одночасно (Рівень Б) та перемикач режиму StartsWith
         static void SearchVisits(
             int[] ids,
             string[] petNames,
@@ -806,31 +822,53 @@ namespace VetClinic
             }
 
             Console.WriteLine("=== Пошук записів ===");
-            Console.WriteLine("1 — за частиною клички тварини");
-            Console.WriteLine("2 — за частиною прізвища власника");
-            Console.WriteLine("3 — за діапазоном вартості прийому");
-            int mode = ReadInt("Оберіть критерій пошуку", 1, 3);
+            Console.WriteLine("1 — за кличкою тварини");
+            Console.WriteLine("2 — за прізвищем власника");
+            Console.WriteLine("3 — за діагнозом");
+            Console.WriteLine("4 — за всіма текстовими полями одночасно");
+            Console.WriteLine("5 — за діапазоном вартості прийому");
+            int criterion = ReadInt("Оберіть критерій пошуку", 1, 5);
             Console.WriteLine();
 
-            if (mode == 1)
-            {
-                string query = ReadNonEmptyText("Введіть частину клички тварини: ");
-                SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                  count, petNames, query, catIds, catNames, catCount);
-            }
-            else if (mode == 2)
-            {
-                string query = ReadNonEmptyText("Введіть частину прізвища власника: ");
-                SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                  count, ownerLastNames, query, catIds, catNames, catCount);
-            }
-            else
+            if (criterion == 5)
             {
                 SearchByCostRange(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                                   count, catIds, catNames, catCount);
+                return;
+            }
+
+            Console.WriteLine("Режим пошуку:");
+            Console.WriteLine("1 — шукати будь-де в рядку");
+            Console.WriteLine("2 — шукати тільки з початку значення");
+            int matchMode = ReadInt("Оберіть режим", 1, 2);
+            bool startsWithOnly = (matchMode == 2);
+            Console.WriteLine();
+
+            string query = ReadNonEmptyText("Введіть пошуковий запит: ");
+
+            if (criterion == 1)
+            {
+                SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  count, petNames, query, startsWithOnly, catIds, catNames, catCount);
+            }
+            else if (criterion == 2)
+            {
+                SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  count, ownerLastNames, query, startsWithOnly, catIds, catNames, catCount);
+            }
+            else if (criterion == 3)
+            {
+                SearchByTextField(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                  count, diagnoses, query, startsWithOnly, catIds, catNames, catCount);
+            }
+            else
+            {
+                SearchAcrossAllTextFields(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                          count, query, startsWithOnly, catIds, catNames, catCount);
             }
         }
 
+        // Пошук в одному текстовому полі без урахування регістру
         static void SearchByTextField(
             int[] ids,
             string[] petNames,
@@ -843,6 +881,7 @@ namespace VetClinic
             int count,
             string[] targetField,
             string query,
+            bool startsWithOnly,
             int[] catIds,
             string[] catNames,
             int catCount)
@@ -851,7 +890,7 @@ namespace VetClinic
 
             for (int i = 0; i < count; i++)
             {
-                if (targetField[i].Contains(query))
+                if (MatchesText(targetField[i], query, startsWithOnly))
                 {
                     if (foundCount == 0)
                     {
@@ -872,6 +911,77 @@ namespace VetClinic
             else
             {
                 PrintVisitsFooter();
+                Console.WriteLine($"Знайдено записів: {foundCount}.");
+            }
+        }
+
+        // Рівень Б: пошук одного запиту одразу по всіх текстових полях запису
+        // (кличка, вид, прізвище власника, діагноз) із зазначенням, у якому полі стався збіг
+        static void SearchAcrossAllTextFields(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int count,
+            string query,
+            bool startsWithOnly,
+            int[] catIds,
+            string[] catNames,
+            int catCount)
+        {
+            int foundCount = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                string speciesName = GetCategoryName(catIds, catNames, catCount, speciesIds[i]);
+                string matchedFields = "";
+
+                if (MatchesText(petNames[i], query, startsWithOnly))
+                {
+                    matchedFields = "кличка";
+                }
+
+                if (MatchesText(speciesName, query, startsWithOnly))
+                {
+                    matchedFields += matchedFields.Length > 0 ? ", вид" : "вид";
+                }
+
+                if (MatchesText(ownerLastNames[i], query, startsWithOnly))
+                {
+                    matchedFields += matchedFields.Length > 0 ? ", власник" : "власник";
+                }
+
+                if (MatchesText(diagnoses[i], query, startsWithOnly))
+                {
+                    matchedFields += matchedFields.Length > 0 ? ", діагноз" : "діагноз";
+                }
+
+                if (matchedFields.Length > 0)
+                {
+                    if (foundCount == 0)
+                    {
+                        Console.WriteLine();
+                        Console.WriteLine($"{"№",4}  {"Кличка",-12}  {"Вид",-12}  {"Власник",-15}  {"Діагноз",-22}  {"Вартість, грн",13}  {"Збіг у полі",-20}");
+                        Console.WriteLine(new string('-', 110));
+                    }
+
+                    Console.WriteLine(
+                        $"{ids[i],4}  {Fit(petNames[i], 12)}  {Fit(speciesName, 12)}  {Fit(ownerLastNames[i], 15)}  {Fit(diagnoses[i], 22)}  {costs[i],13:F2}  {Fit(matchedFields, 20)}");
+                    foundCount++;
+                }
+            }
+
+            if (foundCount == 0)
+            {
+                Console.WriteLine($"\nЗа запитом «{query}» збігів у жодному текстовому полі не знайдено.");
+            }
+            else
+            {
+                Console.WriteLine(new string('-', 110));
                 Console.WriteLine($"Знайдено записів: {foundCount}.");
             }
         }
