@@ -121,13 +121,11 @@ namespace VetClinic
             Console.Write("Ваш вибір: ");
         }
 
-        // Повідомлення про неправильний пункт меню
         static void ShowUnknownChoice()
         {
             Console.WriteLine("Немає такого пункту. Спробуйте ще раз.");
         }
 
-        // Пауза після дії, щоб користувач встиг прочитати результат
         static void Pause()
         {
             Console.WriteLine("\nНатисніть будь-яку клавішу...");
@@ -152,8 +150,30 @@ namespace VetClinic
             return result;
         }
 
-        // Перевіряє, чи схожий рядок на ім'я, прізвище або назву виду:
-        // тільки літери, пробіли, дефіси й апострофи, щонайменше 2 літери (без цифр і спецсимволів)
+        // Підганяє рядок під точну ширину width:
+        // короткий доповнює пробілами праворуч, задовгий обрізає з символом трикрапки '…'
+        static string Fit(string value, int width)
+        {
+            if (width <= 0)
+            {
+                return "";
+            }
+
+            string text = value ?? "";
+            if (text.Length <= width)
+            {
+                return text.PadRight(width);
+            }
+
+            if (width == 1)
+            {
+                return "…";
+            }
+
+            return text.Substring(0, width - 1) + "…";
+        }
+
+        // Перевіряє, чи схожий рядок на ім'я, прізвище або назву виду
         static bool LooksLikeName(string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length < 2)
@@ -178,7 +198,7 @@ namespace VetClinic
             return letterCount >= 2;
         }
 
-        // Перевіряє діагноз за змістом: щонайменше 2 літери, дозволені літери, цифри та базові розділові знаки
+        // Перевіряє діагноз за змістом
         static bool LooksLikeDiagnosis(string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length < 3)
@@ -204,7 +224,6 @@ namespace VetClinic
             return letterCount >= 2;
         }
 
-        // Зчитує й нормалізує назву або прізвище з перевіркою вмісту та довжини
         static string ReadNameText(string prompt, int minLength, int maxLength)
         {
             while (true)
@@ -234,7 +253,6 @@ namespace VetClinic
             }
         }
 
-        // Зчитує й нормалізує діагноз із перевіркою змісту
         static string ReadDiagnosisText(string prompt, int minLength, int maxLength)
         {
             while (true)
@@ -264,7 +282,6 @@ namespace VetClinic
             }
         }
 
-        // Шукає індекс виду в довіднику за його кодом. Повертає -1, якщо не знайдено
         static int FindCategoryIndexById(int[] catIds, int catCount, int id)
         {
             for (int i = 0; i < catCount; i++)
@@ -278,14 +295,12 @@ namespace VetClinic
             return -1;
         }
 
-        // Перекладач: повертає назву виду за його кодом або "(невідомий)", якщо код відсутній
         static string GetCategoryName(int[] catIds, string[] catNames, int catCount, int id)
         {
             int index = FindCategoryIndexById(catIds, catCount, id);
             return index >= 0 ? catNames[index] : "(невідомий)";
         }
 
-        // Перевіряє, чи є в довіднику хоча б одна активна позиція
         static bool HasActiveCategory(bool[] catActive, int catCount)
         {
             for (int i = 0; i < catCount; i++)
@@ -299,7 +314,6 @@ namespace VetClinic
             return false;
         }
 
-        // Виводить перелік лише активних позицій довідника для вибору під час введення запису
         static void PrintActiveSpeciesOptions(int[] catIds, string[] catNames, bool[] catActive, int catCount)
         {
             Console.WriteLine("Доступні види тварин:");
@@ -312,7 +326,6 @@ namespace VetClinic
             }
         }
 
-        // Зчитує код виду тварини з перевіркою, що така позиція існує в довіднику і не вимкнена
         static int ReadActiveCategoryId(string prompt, int[] catIds, string[] catNames, bool[] catActive, int catCount)
         {
             while (true)
@@ -343,7 +356,6 @@ namespace VetClinic
             }
         }
 
-        // Необов'язковий вибір активного виду при редагуванні: порожній Enter залишає поточний код
         static int ReadOptionalActiveCategoryId(
             string prompt,
             int[] catIds,
@@ -387,7 +399,6 @@ namespace VetClinic
             }
         }
 
-        // Пункт меню 6: будує та виводить зведену таблицю «Вид тварини × Місяць»
         static void ShowPivotTable(
             int[] speciesIds,
             DateTime[] visitDates,
@@ -476,7 +487,7 @@ namespace VetClinic
             {
                 double rowTotal = 0;
                 string label = catActive[r] ? catNames[r] : $"{catNames[r]}*";
-                Console.Write("{0,-14}", label);
+                Console.Write($"{Fit(label, 13)} ");
 
                 for (int c = 0; c < cols; c++)
                 {
@@ -548,7 +559,6 @@ namespace VetClinic
             }
         }
 
-        // Підменю керування довідником «Вид» тварини
         static void ManageSpeciesCatalog(
             int[] catIds,
             string[] catNames,
@@ -577,6 +587,7 @@ namespace VetClinic
             }
         }
 
+        // Виводить усі позиції довідника із застосуванням Fit для вирівнювання стовпців
         static void PrintAllSpecies(int[] catIds, string[] catNames, bool[] catActive, int catCount)
         {
             if (catCount == 0)
@@ -585,20 +596,19 @@ namespace VetClinic
                 return;
             }
 
-            Console.WriteLine($"{"Код",4}  {"Назва виду",-20}{"Статус",12}");
+            Console.WriteLine($"{"Код",4}  {"Назва виду",-20}  {"Статус",10}");
             Console.WriteLine(new string('-', 38));
 
             for (int i = 0; i < catCount; i++)
             {
                 string status = catActive[i] ? "активний" : "вимкнений";
-                Console.WriteLine($"{catIds[i],4}  {catNames[i],-20}{status,12}");
+                Console.WriteLine($"{catIds[i],4}  {Fit(catNames[i], 20)}  {status,10}");
             }
 
             Console.WriteLine(new string('-', 38));
             Console.WriteLine($"Усього позицій у довіднику: {catCount}.");
         }
 
-        // Додає нову позицію у довідник з нормалізацією та перевіркою змісту й унікальності
         static void AddSpecies(
             int[] catIds,
             string[] catNames,
@@ -676,12 +686,14 @@ namespace VetClinic
             return -1;
         }
 
+        // Друкує шапку таблиці прийомів із фіксованою шириною стовпців (107 символів)
         static void PrintVisitsHeader()
         {
-            Console.WriteLine($"{"№",4}  {"Кличка",-12}{"Вид",-12}{"Вік",4}  {"Власник",-15}{"Дата",12}  {"Діагноз",-22}{"Вартість, грн",14}");
-            Console.WriteLine(new string('-', 101));
+            Console.WriteLine($"{"№",4}  {"Кличка",-12}  {"Вид",-12}  {"Вік",4}  {"Власник",-15}  {"Дата",10}  {"Діагноз",-22}  {"Вартість, грн",14}");
+            Console.WriteLine(new string('-', 107));
         }
 
+        // Друкує один рядок таблиці прийомів, обрізаючи задовгі поля через Fit
         static void PrintVisitRow(
             int[] ids,
             string[] petNames,
@@ -698,12 +710,12 @@ namespace VetClinic
         {
             string speciesName = GetCategoryName(catIds, catNames, catCount, speciesIds[i]);
             Console.WriteLine(
-                $"{ids[i],4}  {petNames[i],-12}{speciesName,-12}{ages[i],4}  {ownerLastNames[i],-15}{visitDates[i],12:dd.MM.yyyy}  {diagnoses[i],-22}{costs[i],14:F2}");
+                $"{ids[i],4}  {Fit(petNames[i], 12)}  {Fit(speciesName, 12)}  {ages[i],4}  {Fit(ownerLastNames[i], 15)}  {visitDates[i],10:dd.MM.yyyy}  {Fit(diagnoses[i], 22)}  {costs[i],14:F2}");
         }
 
         static void PrintVisitsFooter()
         {
-            Console.WriteLine(new string('-', 101));
+            Console.WriteLine(new string('-', 107));
         }
 
         static void PrintAllVisits(
@@ -916,7 +928,6 @@ namespace VetClinic
             }
         }
 
-        // Зміна полів існуючого запису з нормалізацією та перевіркою вмісту
         static void EditVisit(
             int[] ids,
             string[] petNames,
@@ -1111,12 +1122,11 @@ namespace VetClinic
                 Console.WriteLine("Кількість прийомів за видами тварин (підсумкова величина теми):");
                 for (int s = 0; s < catCount; s++)
                 {
-                    Console.WriteLine($"  {catNames[s],-14}: {countsBySpecies[s]}");
+                    Console.WriteLine($"  {Fit(catNames[s], 14)}: {countsBySpecies[s]}");
                 }
             }
         }
 
-        // Додає новий запис про прийом: нормалізує та перевіряє кожне текстове поле за змістом
         static void AddVisit(
             int[] ids,
             string[] petNames,
@@ -1377,7 +1387,7 @@ namespace VetClinic
             for (int r = 0; r < rows; r++)
             {
                 int rowTotal = 0;
-                Console.Write("{0,-12}", species[r]);
+                Console.Write($"{Fit(species[r], 11)} ");
 
                 for (int c = 0; c < cols; c++)
                 {
@@ -1485,7 +1495,6 @@ namespace VetClinic
             }
         }
 
-        // Необов'язкове введення імені/прізвища при редагуванні з нормалізацією та перевіркою змісту
         static string ReadOptionalNameText(string prompt, string currentValue, int minLength, int maxLength)
         {
             while (true)
@@ -1520,7 +1529,6 @@ namespace VetClinic
             }
         }
 
-        // Необов'язкове введення діагнозу при редагуванні з нормалізацією та перевіркою змісту
         static string ReadOptionalDiagnosisText(string prompt, string currentValue, int minLength, int maxLength)
         {
             while (true)
