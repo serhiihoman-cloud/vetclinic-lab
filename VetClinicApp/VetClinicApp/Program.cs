@@ -69,7 +69,10 @@ namespace VetClinic
                 bool sessionActive = true;
                 while (sessionActive)
                 {
-                    ShowMenu(logins[currentUserIndex], roles[currentUserIndex]);
+                    string currentLogin = logins[currentUserIndex];
+                    string currentRole = roles[currentUserIndex];
+
+                    ShowMenu(currentLogin, currentRole);
                     string choice = (Console.ReadLine() ?? "").Trim();
                     Console.WriteLine();
 
@@ -82,7 +85,7 @@ namespace VetClinic
                             break;
                         case "2":
                             AddVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                     ref count, ref nextId, catIds, catNames, catActive, catCount);
+                                     ref count, ref nextId, catIds, catNames, catActive, catCount, currentRole);
                             Pause();
                             break;
                         case "3":
@@ -92,12 +95,12 @@ namespace VetClinic
                             break;
                         case "4":
                             EditVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                      count, catIds, catNames, catActive, catCount);
+                                      count, catIds, catNames, catActive, catCount, currentRole);
                             Pause();
                             break;
                         case "5":
                             DeleteVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                        ref count);
+                                        ref count, currentRole);
                             Pause();
                             break;
                         case "6":
@@ -105,7 +108,7 @@ namespace VetClinic
                             Pause();
                             break;
                         case "7":
-                            ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                            ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId, currentRole);
                             Pause();
                             break;
                         case "8":
@@ -114,17 +117,22 @@ namespace VetClinic
                             break;
                         case "9":
                             SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                       ref count, ref nextId, catIds, catNames, catActive, ref catCount, ref nextCatId);
+                                       ref count, ref nextId, catIds, catNames, catActive, ref catCount, ref nextCatId,
+                                       currentRole);
                             Pause();
                             break;
                         case "10":
                             RunEncodingExperiment();
                             Pause();
                             break;
-                        case "11": ShowAbout(); Pause(); break;
-                        case "12": ShowCostTable(); Pause(); break;
-                        case "13": ShowVisitsTable(catNames, catCount, days); Pause(); break;
-                        case "14":
+                        case "11":
+                            ChangePassword(logins[currentUserIndex], passwordHashes, currentUserIndex);
+                            Pause();
+                            break;
+                        case "12": ShowAbout(); Pause(); break;
+                        case "13": ShowCostTable(currentRole); Pause(); break;
+                        case "14": ShowVisitsTable(catNames, catCount, days, currentRole); Pause(); break;
+                        case "15":
                             sessionActive = false;
                             Console.Clear();
                             break;
@@ -141,6 +149,12 @@ namespace VetClinic
             }
 
             Console.WriteLine("До побачення.");
+        }
+
+        // Перевіряє, чи має поточний користувач права адміністратора
+        static bool IsAdmin(string role)
+        {
+            return role == "адміністратор";
         }
 
         // Створює першого адміністратора за замовчуванням, якщо сховище користувачів порожнє
@@ -222,8 +236,7 @@ namespace VetClinic
             }
         }
 
-        // Перевіряє логін (без урахування регістру) та відбиток пароля.
-        // На обидві помилки виводить однакове повідомлення, щоб не розкривати наявні логіни
+        // Перевіряє логін (без урахування регістру) та відбиток пароля
         static int LoginUser(
             string[] logins,
             int[] passwordHashes,
@@ -252,8 +265,7 @@ namespace VetClinic
             return -1;
         }
 
-        // Реєструє нового користувача: перевіряє унікальність логіна та довжину пароля (>= 4),
-        // роль при реєстрації завжди призначається як «користувач»
+        // Реєструє нового користувача (роль завжди «користувач»)
         static bool RegisterUser(
             int[] userIds,
             string[] logins,
@@ -305,7 +317,36 @@ namespace VetClinic
             return true;
         }
 
-        // Перевіряє коректність логіна (латинські літери, цифри, крапка, дефіс або підкреслення)
+        // Пункт меню 11 (Рівень Б): зміна пароля поточного користувача
+        static void ChangePassword(string currentLogin, int[] passwordHashes, int currentUserIndex)
+        {
+            Console.WriteLine($"=== Зміна пароля ({currentLogin}) ===");
+            string currentPassword = ReadPassword("Поточний пароль: ");
+
+            if (PasswordHash(currentPassword) != passwordHashes[currentUserIndex])
+            {
+                Console.WriteLine("Помилка: поточний пароль введено неправильно.");
+                return;
+            }
+
+            string newPassword1 = ReadPassword("Новий пароль (не менше 4 символів): ");
+            if (newPassword1.Length < 4)
+            {
+                Console.WriteLine("Помилка: новий пароль закороткий (потрібно щонайменше 4 символи).");
+                return;
+            }
+
+            string newPassword2 = ReadPassword("Повторіть новий пароль: ");
+            if (newPassword1 != newPassword2)
+            {
+                Console.WriteLine("Помилка: нові паролі не збігаються.");
+                return;
+            }
+
+            passwordHashes[currentUserIndex] = PasswordHash(newPassword1);
+            Console.WriteLine("Пароль успішно змінено.");
+        }
+
         static string ReadLoginText(string prompt, int minLength, int maxLength)
         {
             while (true)
@@ -342,25 +383,51 @@ namespace VetClinic
             }
         }
 
-        // Виводить головне меню застосунку із зазначенням поточного користувача
+        // Рівень Б: меню будується залежно від ролі того, хто увійшов
         static void ShowMenu(string currentLogin, string currentRole)
         {
             Console.WriteLine("=== Ветеринарна клініка ===");
             Console.WriteLine($"Користувач: {currentLogin} ({currentRole})");
             Console.WriteLine("1 — показати всі записи");
-            Console.WriteLine("2 — додати запис");
+
+            if (IsAdmin(currentRole))
+            {
+                Console.WriteLine("2 — додати запис");
+            }
+
             Console.WriteLine("3 — знайти за умовою");
-            Console.WriteLine("4 — змінити запис");
-            Console.WriteLine("5 — видалити запис");
+
+            if (IsAdmin(currentRole))
+            {
+                Console.WriteLine("4 — змінити запис");
+                Console.WriteLine("5 — видалити запис");
+            }
+
             Console.WriteLine("6 — зведена таблиця");
-            Console.WriteLine("7 — довідник видів тварин");
+
+            if (IsAdmin(currentRole))
+            {
+                Console.WriteLine("7 — довідник видів тварин");
+            }
+
             Console.WriteLine("8 — підсумки за записами");
-            Console.WriteLine("9 — заповнити тестовими записами");
+
+            if (IsAdmin(currentRole))
+            {
+                Console.WriteLine("9 — заповнити тестовими записами");
+            }
+
             Console.WriteLine("10 — дослід кодів символів (ASCII / Unicode / UTF-8)");
-            Console.WriteLine("11 — довідка про застосунок");
-            Console.WriteLine("12 — вартість прийому залежно від ваги тварини");
-            Console.WriteLine("13 — прийоми за видами тварин і днями тижня");
-            Console.WriteLine("14 — вийти з облікового запису");
+            Console.WriteLine("11 — змінити пароль");
+            Console.WriteLine("12 — довідка про застосунок");
+
+            if (IsAdmin(currentRole))
+            {
+                Console.WriteLine("13 — вартість прийому залежно від ваги тварини");
+                Console.WriteLine("14 — прийоми за видами тварин і днями тижня");
+            }
+
+            Console.WriteLine("15 — вийти з облікового запису");
             Console.WriteLine("0 — вихід із програми");
             Console.Write("Ваш вибір: ");
         }
@@ -890,13 +957,21 @@ namespace VetClinic
             }
         }
 
+        // Захищений за роллю метод керування довідником видів
         static void ManageSpeciesCatalog(
             int[] catIds,
             string[] catNames,
             bool[] catActive,
             ref int catCount,
-            ref int nextCatId)
+            ref int nextCatId,
+            string currentRole)
         {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: керування довідником видів доступне лише адміністратору.");
+                return;
+            }
+
             Console.WriteLine("=== Довідник видів тварин ===");
             Console.WriteLine("1 — показати всі позиції довідника");
             Console.WriteLine("2 — додати новий вид тварини");
@@ -1362,6 +1437,7 @@ namespace VetClinic
             }
         }
 
+        // Захищений за роллю метод зміни запису
         static void EditVisit(
             int[] ids,
             string[] petNames,
@@ -1375,8 +1451,15 @@ namespace VetClinic
             int[] catIds,
             string[] catNames,
             bool[] catActive,
-            int catCount)
+            int catCount,
+            string currentRole)
         {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: зміна записів доступна лише адміністратору.");
+                return;
+            }
+
             if (count == 0)
             {
                 Console.WriteLine("Записів поки немає.");
@@ -1417,6 +1500,7 @@ namespace VetClinic
             Console.WriteLine($"\nЗапис №{ids[index]} успішно оновлено.");
         }
 
+        // Захищений за роллю метод видалення запису
         static void DeleteVisit(
             int[] ids,
             string[] petNames,
@@ -1426,8 +1510,15 @@ namespace VetClinic
             DateTime[] visitDates,
             string[] diagnoses,
             double[] costs,
-            ref int count)
+            ref int count,
+            string currentRole)
         {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: видалення записів доступне лише адміністратору.");
+                return;
+            }
+
             if (count == 0)
             {
                 Console.WriteLine("Записів поки немає.");
@@ -1561,6 +1652,7 @@ namespace VetClinic
             }
         }
 
+        // Захищений за роллю метод додавання запису
         static void AddVisit(
             int[] ids,
             string[] petNames,
@@ -1575,8 +1667,15 @@ namespace VetClinic
             int[] catIds,
             string[] catNames,
             bool[] catActive,
-            int catCount)
+            int catCount,
+            string currentRole)
         {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: додавання записів доступне лише адміністратору.");
+                return;
+            }
+
             if (count == Capacity)
             {
                 Console.WriteLine("Сховище заповнене (досягнуто максимум 100 записів).");
@@ -1617,6 +1716,7 @@ namespace VetClinic
             Console.WriteLine($"\nДодано запис №{ids[count - 1]} ({speciesName}, кличка: {petName}, власник: {ownerLastName}).");
         }
 
+        // Захищений за роллю метод заповнення тестовими даними
         static void SeedVisits(
             int[] ids,
             string[] petNames,
@@ -1632,8 +1732,15 @@ namespace VetClinic
             string[] catNames,
             bool[] catActive,
             ref int catCount,
-            ref int nextCatId)
+            ref int nextCatId,
+            string currentRole)
         {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: заповнення тестовими даними доступне лише адміністратору.");
+                return;
+            }
+
             if (catCount == 0)
             {
                 string[] defaultSpecies = { "Собаки", "Коти", "Птахи", "Гризуни", "Рептилії" };
@@ -1741,8 +1848,14 @@ namespace VetClinic
             Console.WriteLine("Поля сутності «Користувач»: код (int), логін (string), відбиток пароля (int), ПІБ (string), роль (string), чи активний (bool).");
         }
 
-        static void ShowCostTable()
+        static void ShowCostTable(string currentRole)
         {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: цей розрахунок доступний лише адміністратору.");
+                return;
+            }
+
             double start = ReadDouble("Початок проміжку ваги, кг", 0.1, 50);
             double end = ReadDouble("Кінець проміжку ваги, кг", start, 50);
             double step = ReadDouble("Крок, кг", 0.25, 10);
@@ -1782,8 +1895,14 @@ namespace VetClinic
             return consultationFee + medicineCost;
         }
 
-        static void ShowVisitsTable(string[] catNames, int catCount, string[] days)
+        static void ShowVisitsTable(string[] catNames, int catCount, string[] days, string currentRole)
         {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: ця таблиця доступна лише адміністратору.");
+                return;
+            }
+
             if (catCount == 0)
             {
                 Console.WriteLine("Довідник видів порожній.");
