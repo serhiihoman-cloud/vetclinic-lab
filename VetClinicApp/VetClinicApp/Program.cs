@@ -11,105 +11,342 @@ namespace VetClinic
         const double MedicinePerKg = 12.5;    // вартість ліків за 1 кг ваги, грн
         const int Capacity = 100;             // максимальна кількість записів прийомів
         const int CatCapacity = 20;           // максимальна кількість позицій у довіднику видів
+        const int UserCapacity = 50;          // максимальна кількість облікових записів користувачів
 
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
             Console.InputEncoding = Encoding.UTF8;
-            bool running = true;
 
             // Дні тижня для таблиці розкладу з попередніх робіт
             string[] days = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд" };
 
+            // Третя сутність застосунку — «Користувач» (6 паралельних масивів)
+            int[] userIds = new int[UserCapacity];          // 1. код користувача
+            string[] logins = new string[UserCapacity];       // 2. унікальний логін
+            int[] passwordHashes = new int[UserCapacity];     // 3. числовий відбиток пароля
+            string[] fullNames = new string[UserCapacity];    // 4. прізвище та ім'я
+            string[] roles = new string[UserCapacity];        // 5. роль («адміністратор» / «користувач»)
+            bool[] userActive = new bool[UserCapacity];       // 6. чи активний обліковий запис
+            int userCount = 0;                                // скільки користувачів зареєстровано
+            int nextUserId = 1;                               // лічильник кодів користувачів
+
+            // При порожньому сховищі програма сама створює першого адміністратора
+            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive,
+                               ref userCount, ref nextUserId);
+
             // Друга сутність застосунку — довідник «Вид» тварини (3 паралельні масиви)
             int[] catIds = new int[CatCapacity];          // код виду
             string[] catNames = new string[CatCapacity];    // назва виду
-            bool[] catActive = new bool[CatCapacity];       // чи активний вид (вимкнення замість видалення)
-            int catCount = 0;                               // скільки позицій у довіднику
-            int nextCatId = 1;                              // лічильник кодів видів
+            bool[] catActive = new bool[CatCapacity];       // чи активний вид
+            int catCount = 0;
+            int nextCatId = 1;
 
             // Паралельні масиви для 8 полів головної сутності «Прийом»
-            int[] ids = new int[Capacity];                  // 1. номер картки (призначає програма)
+            int[] ids = new int[Capacity];                  // 1. номер картки
             string[] petNames = new string[Capacity];       // 2. кличка тварини
             int[] speciesIds = new int[Capacity];           // 3. код виду (з довідника)
-            int[] ages = new int[Capacity];                 // 4. вік (повних років)
+            int[] ages = new int[Capacity];                 // 4. вік
             string[] ownerLastNames = new string[Capacity]; // 5. прізвище власника
             DateTime[] visitDates = new DateTime[Capacity]; // 6. дата прийому
             string[] diagnoses = new string[Capacity];      // 7. діагноз
             double[] costs = new double[Capacity];          // 8. вартість, грн
 
-            int count = 0;  // скільки записів реально збережено в масивах
-            int nextId = 1; // лічильник номерів карток (не скидається при видаленні)
+            int count = 0;
+            int nextId = 1;
 
-            while (running)
+            bool appRunning = true;
+            while (appRunning)
             {
-                ShowMenu();
-                string choice = (Console.ReadLine() ?? "").Trim();
-                Console.WriteLine();
-
-                switch (choice)
+                // До входу жодна дія головного меню не доступна
+                int currentUserIndex = AuthenticateUser(userIds, logins, passwordHashes, fullNames, roles, userActive,
+                                                        ref userCount, ref nextUserId);
+                if (currentUserIndex == -1)
                 {
-                    case "1":
-                        PrintAllVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                       count, catIds, catNames, catCount);
-                        Pause();
-                        break;
-                    case "2":
-                        AddVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                 ref count, ref nextId, catIds, catNames, catActive, catCount);
-                        Pause();
-                        break;
-                    case "3":
-                        SearchVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                     count, catIds, catNames, catCount);
-                        Pause();
-                        break;
-                    case "4":
-                        EditVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                  count, catIds, catNames, catActive, catCount);
-                        Pause();
-                        break;
-                    case "5":
-                        DeleteVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                    ref count);
-                        Pause();
-                        break;
-                    case "6":
-                        ShowPivotTable(speciesIds, visitDates, costs, count, catIds, catNames, catActive, catCount);
-                        Pause();
-                        break;
-                    case "7":
-                        ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId);
-                        Pause();
-                        break;
-                    case "8":
-                        ShowSummary(ids, speciesIds, costs, count, catIds, catNames, catCount);
-                        Pause();
-                        break;
-                    case "9":
-                        SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                   ref count, ref nextId, catIds, catNames, catActive, ref catCount, ref nextCatId);
-                        Pause();
-                        break;
-                    case "10":
-                        RunEncodingExperiment();
-                        Pause();
-                        break;
-                    case "11": ShowAbout(); Pause(); break;
-                    case "12": ShowCostTable(); Pause(); break;
-                    case "13": ShowVisitsTable(catNames, catCount, days); Pause(); break;
-                    case "0": running = false; break;
-                    default: ShowUnknownChoice(); Pause(); break;
+                    break;
+                }
+
+                bool sessionActive = true;
+                while (sessionActive)
+                {
+                    ShowMenu(logins[currentUserIndex], roles[currentUserIndex]);
+                    string choice = (Console.ReadLine() ?? "").Trim();
+                    Console.WriteLine();
+
+                    switch (choice)
+                    {
+                        case "1":
+                            PrintAllVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                           count, catIds, catNames, catCount);
+                            Pause();
+                            break;
+                        case "2":
+                            AddVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                     ref count, ref nextId, catIds, catNames, catActive, catCount);
+                            Pause();
+                            break;
+                        case "3":
+                            SearchVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                         count, catIds, catNames, catCount);
+                            Pause();
+                            break;
+                        case "4":
+                            EditVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                      count, catIds, catNames, catActive, catCount);
+                            Pause();
+                            break;
+                        case "5":
+                            DeleteVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                        ref count);
+                            Pause();
+                            break;
+                        case "6":
+                            ShowPivotTable(speciesIds, visitDates, costs, count, catIds, catNames, catActive, catCount);
+                            Pause();
+                            break;
+                        case "7":
+                            ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                            Pause();
+                            break;
+                        case "8":
+                            ShowSummary(ids, speciesIds, costs, count, catIds, catNames, catCount);
+                            Pause();
+                            break;
+                        case "9":
+                            SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                       ref count, ref nextId, catIds, catNames, catActive, ref catCount, ref nextCatId);
+                            Pause();
+                            break;
+                        case "10":
+                            RunEncodingExperiment();
+                            Pause();
+                            break;
+                        case "11": ShowAbout(); Pause(); break;
+                        case "12": ShowCostTable(); Pause(); break;
+                        case "13": ShowVisitsTable(catNames, catCount, days); Pause(); break;
+                        case "14":
+                            sessionActive = false;
+                            Console.Clear();
+                            break;
+                        case "0":
+                            sessionActive = false;
+                            appRunning = false;
+                            break;
+                        default:
+                            ShowUnknownChoice();
+                            Pause();
+                            break;
+                    }
                 }
             }
 
             Console.WriteLine("До побачення.");
         }
 
-        // Виводить головне меню застосунку
-        static void ShowMenu()
+        // Створює першого адміністратора за замовчуванням, якщо сховище користувачів порожнє
+        static void EnsureDefaultAdmin(
+            int[] userIds,
+            string[] logins,
+            int[] passwordHashes,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            ref int userCount,
+            ref int nextUserId)
+        {
+            if (userCount > 0)
+            {
+                return;
+            }
+
+            userIds[userCount] = nextUserId;
+            logins[userCount] = "admin";
+            passwordHashes[userCount] = PasswordHash("admin");
+            fullNames[userCount] = "Головний адміністратор";
+            roles[userCount] = "адміністратор";
+            userActive[userCount] = true;
+
+            userCount++;
+            nextUserId++;
+
+            Console.WriteLine("Створено першого адміністратора за замовчуванням (логін: admin, пароль: admin).");
+            Console.WriteLine();
+        }
+
+        // Стартовий екран входу та реєстрації: не пускає в меню без успішної авторизації
+        static int AuthenticateUser(
+            int[] userIds,
+            string[] logins,
+            int[] passwordHashes,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            ref int userCount,
+            ref int nextUserId)
+        {
+            while (true)
+            {
+                Console.WriteLine("=== Ветеринарна клініка: вхід у систему ===");
+                Console.WriteLine("1 — увійти");
+                Console.WriteLine("2 — зареєструватися");
+                Console.WriteLine("0 — вихід із програми");
+                Console.Write("Ваш вибір: ");
+                string choice = (Console.ReadLine() ?? "").Trim();
+                Console.WriteLine();
+
+                if (choice == "1")
+                {
+                    int userIndex = LoginUser(logins, passwordHashes, fullNames, roles, userActive, userCount);
+                    if (userIndex >= 0)
+                    {
+                        Console.Clear();
+                        return userIndex;
+                    }
+                    Pause();
+                }
+                else if (choice == "2")
+                {
+                    RegisterUser(userIds, logins, passwordHashes, fullNames, roles, userActive,
+                                 ref userCount, ref nextUserId);
+                    Pause();
+                }
+                else if (choice == "0")
+                {
+                    return -1;
+                }
+                else
+                {
+                    ShowUnknownChoice();
+                    Pause();
+                }
+            }
+        }
+
+        // Перевіряє логін (без урахування регістру) та відбиток пароля.
+        // На обидві помилки виводить однакове повідомлення, щоб не розкривати наявні логіни
+        static int LoginUser(
+            string[] logins,
+            int[] passwordHashes,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            int userCount)
+        {
+            Console.WriteLine("=== Вхід ===");
+            string login = ReadNonEmptyText("Логін: ");
+            string password = ReadPassword("Пароль: ");
+            int hash = PasswordHash(password);
+
+            for (int i = 0; i < userCount; i++)
+            {
+                if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase)
+                    && passwordHashes[i] == hash
+                    && userActive[i])
+                {
+                    Console.WriteLine($"\nВітаємо, {fullNames[i]} ({roles[i]})!");
+                    return i;
+                }
+            }
+
+            Console.WriteLine("\nНеправильний логін або пароль.");
+            return -1;
+        }
+
+        // Реєструє нового користувача: перевіряє унікальність логіна та довжину пароля (>= 4),
+        // роль при реєстрації завжди призначається як «користувач»
+        static bool RegisterUser(
+            int[] userIds,
+            string[] logins,
+            int[] passwordHashes,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            ref int userCount,
+            ref int nextUserId)
+        {
+            if (userCount == UserCapacity)
+            {
+                Console.WriteLine("Сховище користувачів заповнене.");
+                return false;
+            }
+
+            Console.WriteLine("=== Реєстрація нового користувача ===");
+            string login = ReadLoginText("Логін (3-20 символів, латиниця або цифри): ", 3, 20);
+
+            for (int i = 0; i < userCount; i++)
+            {
+                if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine("Помилка: такий логін уже зайнятий.");
+                    return false;
+                }
+            }
+
+            string password = ReadPassword("Пароль (не менше 4 символів): ");
+            if (password.Length < 4)
+            {
+                Console.WriteLine("Помилка: пароль закороткий (потрібно щонайменше 4 символи).");
+                return false;
+            }
+
+            string fullName = ReadNameText("Прізвище та ім'я: ", 3, 40);
+
+            userIds[userCount] = nextUserId;
+            logins[userCount] = login;
+            passwordHashes[userCount] = PasswordHash(password);
+            fullNames[userCount] = fullName;
+            roles[userCount] = "користувач";
+            userActive[userCount] = true;
+
+            userCount++;
+            nextUserId++;
+
+            Console.WriteLine($"\nКористувача «{login}» успішно зареєстровано з роллю «користувач». Тепер увійдіть у систему.");
+            return true;
+        }
+
+        // Перевіряє коректність логіна (латинські літери, цифри, крапка, дефіс або підкреслення)
+        static string ReadLoginText(string prompt, int minLength, int maxLength)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string value = Normalize(Console.ReadLine());
+
+                if (value.Length < minLength || value.Length > maxLength)
+                {
+                    Console.WriteLine($"Помилка: довжина логіна має бути від {minLength} до {maxLength} символів.");
+                    continue;
+                }
+
+                bool valid = true;
+                for (int i = 0; i < value.Length; i++)
+                {
+                    char c = value[i];
+                    bool isAsciiLetter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+                    bool isDigit = (c >= '0' && c <= '9');
+                    if (!isAsciiLetter && !isDigit && c != '_' && c != '.' && c != '-')
+                    {
+                        valid = false;
+                        break;
+                    }
+                }
+
+                if (!valid)
+                {
+                    Console.WriteLine("Помилка: логін може містити лише латинські літери, цифри та символи '_', '.', '-'.");
+                    continue;
+                }
+
+                return value;
+            }
+        }
+
+        // Виводить головне меню застосунку із зазначенням поточного користувача
+        static void ShowMenu(string currentLogin, string currentRole)
         {
             Console.WriteLine("=== Ветеринарна клініка ===");
+            Console.WriteLine($"Користувач: {currentLogin} ({currentRole})");
             Console.WriteLine("1 — показати всі записи");
             Console.WriteLine("2 — додати запис");
             Console.WriteLine("3 — знайти за умовою");
@@ -123,7 +360,8 @@ namespace VetClinic
             Console.WriteLine("11 — довідка про застосунок");
             Console.WriteLine("12 — вартість прийому залежно від ваги тварини");
             Console.WriteLine("13 — прийоми за видами тварин і днями тижня");
-            Console.WriteLine("0 — вихід");
+            Console.WriteLine("14 — вийти з облікового запису");
+            Console.WriteLine("0 — вихід із програми");
             Console.Write("Ваш вибір: ");
         }
 
@@ -139,8 +377,7 @@ namespace VetClinic
             Console.Clear();
         }
 
-        // Обчислює числовий відбиток пароля на основі кодів символів Unicode.
-        // Множення на 31 гарантує, що перестановка символів змінює підсумкове число
+        // Обчислює числовий відбиток пароля на основі кодів символів Unicode
         static int PasswordHash(string password)
         {
             int hash = 7;
@@ -151,7 +388,7 @@ namespace VetClinic
             return hash;
         }
 
-        // Зчитує пароль із клавіатури без показу символів (маскує зірочками та підтримує Backspace)
+        // Зчитує пароль із клавіатури без показу символів (маскує зірочками)
         static string ReadPassword(string prompt)
         {
             Console.Write(prompt);
@@ -185,7 +422,7 @@ namespace VetClinic
             }
         }
 
-        // Пункт меню 10 (Рівень А, п. 1): дослід із кодами символів та обсягом у UTF-8
+        // Дослід із кодами символів та обсягом у UTF-8
         static void RunEncodingExperiment()
         {
             Console.WriteLine("=== Дослід кодів символів (Unicode та UTF-8) ===");
@@ -208,7 +445,6 @@ namespace VetClinic
                 string symbolText;
                 int unicodeCode;
 
-                // Окрема обробка сурогатних пар (емодзі складаються з двох char і займають 4 байти в UTF-8)
                 if (char.IsSurrogatePair(text, i))
                 {
                     symbolText = text.Substring(i, 2);
@@ -233,7 +469,6 @@ namespace VetClinic
             Console.WriteLine($"Розмір рядка у байтах (UTF-8):     {Encoding.UTF8.GetByteCount(text)} байт");
         }
 
-        // Нормалізує рядок: прибирає пробіли по краях і стискає подвійні пробіли всередині
         static string Normalize(string input)
         {
             if (input == null)
@@ -250,7 +485,6 @@ namespace VetClinic
             return result;
         }
 
-        // Підганяє рядок під точну ширину width
         static string Fit(string value, int width)
         {
             if (width <= 0)
@@ -1490,7 +1724,7 @@ namespace VetClinic
         {
             Console.WriteLine("Тема проєкту: №6 «Ветеринарна клініка».");
             Console.WriteLine("Головна сутність: «Прийом» (полів: 8).");
-            Console.WriteLine("Довідник: «Вид» тварини.");
+            Console.WriteLine("Довідник: «Вид» тварини. Користувачі: «Користувач» (полів: 6).");
             Console.WriteLine("Підсумкова величина: кількість прийомів за видами тварин.");
             Console.WriteLine();
             Console.WriteLine("Поля сутності «Прийом»:");
@@ -1504,7 +1738,7 @@ namespace VetClinic
             Console.WriteLine("{0,-4}{1,-28}{2}", "7", "діагноз", "string");
             Console.WriteLine("{0,-4}{1,-28}{2}", "8", "вартість", "double");
             Console.WriteLine();
-            Console.WriteLine("Поля довідника «Вид»: код (int), назва (string), чи активний (bool).");
+            Console.WriteLine("Поля сутності «Користувач»: код (int), логін (string), відбиток пароля (int), ПІБ (string), роль (string), чи активний (bool).");
         }
 
         static void ShowCostTable()
