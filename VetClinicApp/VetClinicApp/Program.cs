@@ -15,6 +15,7 @@ namespace VetClinic
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
+            Console.InputEncoding = Encoding.UTF8;
             bool running = true;
 
             // Дні тижня для таблиці розкладу з попередніх робіт
@@ -90,9 +91,13 @@ namespace VetClinic
                                    ref count, ref nextId, catIds, catNames, catActive, ref catCount, ref nextCatId);
                         Pause();
                         break;
-                    case "10": ShowAbout(); Pause(); break;
-                    case "11": ShowCostTable(); Pause(); break;
-                    case "12": ShowVisitsTable(catNames, catCount, days); Pause(); break;
+                    case "10":
+                        RunEncodingExperiment();
+                        Pause();
+                        break;
+                    case "11": ShowAbout(); Pause(); break;
+                    case "12": ShowCostTable(); Pause(); break;
+                    case "13": ShowVisitsTable(catNames, catCount, days); Pause(); break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -114,9 +119,10 @@ namespace VetClinic
             Console.WriteLine("7 — довідник видів тварин");
             Console.WriteLine("8 — підсумки за записами");
             Console.WriteLine("9 — заповнити тестовими записами");
-            Console.WriteLine("10 — довідка про застосунок");
-            Console.WriteLine("11 — вартість прийому залежно від ваги тварини");
-            Console.WriteLine("12 — прийоми за видами тварин і днями тижня");
+            Console.WriteLine("10 — дослід кодів символів (ASCII / Unicode / UTF-8)");
+            Console.WriteLine("11 — довідка про застосунок");
+            Console.WriteLine("12 — вартість прийому залежно від ваги тварини");
+            Console.WriteLine("13 — прийоми за видами тварин і днями тижня");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -131,6 +137,100 @@ namespace VetClinic
             Console.WriteLine("\nНатисніть будь-яку клавішу...");
             Console.ReadKey(true);
             Console.Clear();
+        }
+
+        // Обчислює числовий відбиток пароля на основі кодів символів Unicode.
+        // Множення на 31 гарантує, що перестановка символів змінює підсумкове число
+        static int PasswordHash(string password)
+        {
+            int hash = 7;
+            for (int i = 0; i < password.Length; i++)
+            {
+                hash = hash * 31 + (int)password[i];
+            }
+            return hash;
+        }
+
+        // Зчитує пароль із клавіатури без показу символів (маскує зірочками та підтримує Backspace)
+        static string ReadPassword(string prompt)
+        {
+            Console.Write(prompt);
+            string password = "";
+
+            while (true)
+            {
+                ConsoleKeyInfo key = Console.ReadKey(true);
+
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    Console.WriteLine();
+                    return password;
+                }
+
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (password.Length > 0)
+                    {
+                        password = password.Substring(0, password.Length - 1);
+                        Console.Write("\b \b");
+                    }
+                    continue;
+                }
+
+                if (!char.IsControl(key.KeyChar))
+                {
+                    password += key.KeyChar;
+                    Console.Write("*");
+                }
+            }
+        }
+
+        // Пункт меню 10 (Рівень А, п. 1): дослід із кодами символів та обсягом у UTF-8
+        static void RunEncodingExperiment()
+        {
+            Console.WriteLine("=== Дослід кодів символів (Unicode та UTF-8) ===");
+            Console.Write("Введіть рядок для аналізу (латиниця, кирилиця, цифри, пробіли чи емодзі): ");
+            string text = Console.ReadLine() ?? "";
+
+            if (text.Length == 0)
+            {
+                Console.WriteLine("Рядок порожній, аналізувати нічого.");
+                return;
+            }
+
+            Console.WriteLine();
+            Console.WriteLine($"{"№",4}  {"Символ",-10}  {"Код Unicode",13}  {"Байтів у UTF-8",15}");
+            Console.WriteLine(new string('-', 48));
+
+            int itemIndex = 1;
+            for (int i = 0; i < text.Length; i++)
+            {
+                string symbolText;
+                int unicodeCode;
+
+                // Окрема обробка сурогатних пар (емодзі складаються з двох char і займають 4 байти в UTF-8)
+                if (char.IsSurrogatePair(text, i))
+                {
+                    symbolText = text.Substring(i, 2);
+                    unicodeCode = char.ConvertToUtf32(text, i);
+                    i++;
+                }
+                else
+                {
+                    symbolText = text[i].ToString();
+                    unicodeCode = (int)text[i];
+                }
+
+                int byteCount = Encoding.UTF8.GetByteCount(symbolText);
+                string displaySymbol = symbolText == " " ? "[пробіл]" : symbolText;
+
+                Console.WriteLine($"{itemIndex,4}  {displaySymbol,-10}  {unicodeCode,13}  {byteCount,15}");
+                itemIndex++;
+            }
+
+            Console.WriteLine(new string('-', 48));
+            Console.WriteLine($"Довжина рядка у символах (Length): {text.Length}");
+            Console.WriteLine($"Розмір рядка у байтах (UTF-8):     {Encoding.UTF8.GetByteCount(text)} байт");
         }
 
         // Нормалізує рядок: прибирає пробіли по краях і стискає подвійні пробіли всередині
@@ -150,8 +250,7 @@ namespace VetClinic
             return result;
         }
 
-        // Підганяє рядок під точну ширину width:
-        // короткий доповнює пробілами праворуч, задовгий обрізає з символом трикрапки '…'
+        // Підганяє рядок під точну ширину width
         static string Fit(string value, int width)
         {
             if (width <= 0)
@@ -173,7 +272,6 @@ namespace VetClinic
             return text.Substring(0, width - 1) + "…";
         }
 
-        // Перевіряє, чи схожий рядок на ім'я, прізвище або назву виду
         static bool LooksLikeName(string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length < 2)
@@ -198,7 +296,6 @@ namespace VetClinic
             return letterCount >= 2;
         }
 
-        // Перевіряє діагноз за змістом
         static bool LooksLikeDiagnosis(string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length < 3)
@@ -782,8 +879,6 @@ namespace VetClinic
             return total;
         }
 
-        // Перевіряє збіг тексту без урахування регістру:
-        // або з початку рядка (StartsWith), або будь-де в рядку (IndexOf >= 0)
         static bool MatchesText(string text, string query, bool startsWithOnly)
         {
             if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(query))
@@ -799,8 +894,6 @@ namespace VetClinic
             return text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        // Пункт меню 3: пошук без урахування регістру й зайвих пробілів,
-        // пошук за всіма текстовими полями одночасно (Рівень Б) та перемикач режиму StartsWith
         static void SearchVisits(
             int[] ids,
             string[] petNames,
@@ -868,7 +961,6 @@ namespace VetClinic
             }
         }
 
-        // Пошук в одному текстовому полі без урахування регістру
         static void SearchByTextField(
             int[] ids,
             string[] petNames,
@@ -915,8 +1007,6 @@ namespace VetClinic
             }
         }
 
-        // Рівень Б: пошук одного запиту одразу по всіх текстових полях запису
-        // (кличка, вид, прізвище власника, діагноз) із зазначенням, у якому полі стався збіг
         static void SearchAcrossAllTextFields(
             int[] ids,
             string[] petNames,
