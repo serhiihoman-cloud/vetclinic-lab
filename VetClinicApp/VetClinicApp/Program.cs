@@ -57,25 +57,33 @@ namespace VetClinic
             int count = 0;
             int nextId = 1;
 
+            // Ознака незбережених змін (Рівень Б): встановлюють усі методи, що змінюють дані,
+            // а скидає збереження у файл або завантаження з файлу
+            bool hasUnsavedChanges = false;
+
             // Автоматичне завантаження всіх трьох сутностей у правильному порядку:
-            // спершу користувачі, потім довідник видів, потім записи прийомів
+            // користувачі -> довідник видів -> записи прийомів
             LoadAllData(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
                         catIds, catNames, catActive, ref catCount, ref nextCatId,
                         ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                        ref count, ref nextId);
+                        ref count, ref nextId, ref hasUnsavedChanges);
 
             // Якщо файл користувачів порожній або відсутній — створюємо першого адміністратора
             EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive,
-                               ref userCount, ref nextUserId);
+                               ref userCount, ref nextUserId, ref hasUnsavedChanges);
             Console.WriteLine();
 
             bool appRunning = true;
             while (appRunning)
             {
                 int currentUserIndex = AuthenticateUser(userIds, logins, passwordHashes, fullNames, roles, userActive,
-                                                        ref userCount, ref nextUserId);
+                                                        ref userCount, ref nextUserId, ref hasUnsavedChanges);
                 if (currentUserIndex == -1)
                 {
+                    ConfirmSaveBeforeExit(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                                          catIds, catNames, catActive, catCount,
+                                          ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                          count, ref hasUnsavedChanges);
                     break;
                 }
 
@@ -85,7 +93,7 @@ namespace VetClinic
                     string currentLogin = logins[currentUserIndex];
                     string currentRole = roles[currentUserIndex];
 
-                    ShowMenu(currentLogin, currentRole);
+                    ShowMenu(currentLogin, currentRole, hasUnsavedChanges);
                     string choice = (Console.ReadLine() ?? "").Trim();
                     Console.WriteLine();
 
@@ -98,7 +106,8 @@ namespace VetClinic
                             break;
                         case "2":
                             AddVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                     ref count, ref nextId, catIds, catNames, catActive, catCount, currentRole);
+                                     ref count, ref nextId, catIds, catNames, catActive, catCount, currentRole,
+                                     ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "3":
@@ -108,12 +117,13 @@ namespace VetClinic
                             break;
                         case "4":
                             EditVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                      count, catIds, catNames, catActive, catCount, currentRole);
+                                      count, catIds, catNames, catActive, catCount, currentRole,
+                                      ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "5":
                             DeleteVisit(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                        ref count, currentRole);
+                                        ref count, currentRole, ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "6":
@@ -124,7 +134,7 @@ namespace VetClinic
                             SaveAllDataFromMenu(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
                                                 catIds, catNames, catActive, catCount,
                                                 ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                                count, currentRole);
+                                                count, currentRole, ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "8":
@@ -132,11 +142,12 @@ namespace VetClinic
                                                 ref userCount, ref nextUserId,
                                                 catIds, catNames, catActive, ref catCount, ref nextCatId,
                                                 ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                                ref count, ref nextId, currentRole);
+                                                ref count, ref nextId, currentRole, ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "9":
-                            ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId, currentRole);
+                            ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId, currentRole,
+                                                 ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "10":
@@ -146,7 +157,7 @@ namespace VetClinic
                         case "11":
                             SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                                        ref count, ref nextId, catIds, catNames, catActive, ref catCount, ref nextCatId,
-                                       currentRole);
+                                       currentRole, ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "12":
@@ -154,7 +165,8 @@ namespace VetClinic
                             Pause();
                             break;
                         case "13":
-                            ChangePassword(logins[currentUserIndex], passwordHashes, currentUserIndex);
+                            ChangePassword(logins[currentUserIndex], passwordHashes, currentUserIndex,
+                                           ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "14": ShowAbout(); Pause(); break;
@@ -165,6 +177,10 @@ namespace VetClinic
                             Console.Clear();
                             break;
                         case "0":
+                            ConfirmSaveBeforeExit(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                                                  catIds, catNames, catActive, catCount,
+                                                  ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                                  count, ref hasUnsavedChanges);
                             sessionActive = false;
                             appRunning = false;
                             break;
@@ -185,12 +201,43 @@ namespace VetClinic
             return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
         }
 
+        // Рівень Б: якщо є незбережені зміни, перед виходом питає користувача, чи зберегти дані у файли
+        static void ConfirmSaveBeforeExit(
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, int count,
+            ref bool hasUnsavedChanges)
+        {
+            if (!hasUnsavedChanges)
+            {
+                return;
+            }
+
+            Console.Write("Є незбережені зміни. Зберегти всі дані у файли перед виходом? (так/ні): ");
+            string answer = Normalize(Console.ReadLine()).ToLower();
+            Console.WriteLine();
+
+            if (answer == "так")
+            {
+                SaveAllData(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                            catIds, catNames, catActive, catCount,
+                            ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, count,
+                            ref hasUnsavedChanges);
+                Console.WriteLine();
+            }
+            else
+            {
+                Console.WriteLine("Вихід без збереження змін.\n");
+            }
+        }
+
         // Пункт меню 7: зберігає всі три сутності одним викликом у правильному порядку
         static void SaveAllDataFromMenu(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
             int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, int count,
-            string currentRole)
+            string currentRole,
+            ref bool hasUnsavedChanges)
         {
             if (!IsAdmin(currentRole))
             {
@@ -200,19 +247,28 @@ namespace VetClinic
 
             SaveAllData(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
                         catIds, catNames, catActive, catCount,
-                        ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, count);
+                        ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, count,
+                        ref hasUnsavedChanges);
         }
 
-        // Зберігає користувачів, довідник видів та записи прийомів у відповідні текстові файли
+        // Зберігає користувачів, довідник видів та записи прийомів і скидає ознаку незбережених змін
         static bool SaveAllData(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
-            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, int count)
+            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, int count,
+            ref bool hasUnsavedChanges)
         {
             bool usersOk = SaveUsers(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount);
             bool catsOk = SaveCategories(catIds, catNames, catActive, catCount);
             bool recordsOk = SaveRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, count);
-            return usersOk && catsOk && recordsOk;
+
+            if (usersOk && catsOk && recordsOk)
+            {
+                hasUnsavedChanges = false;
+                return true;
+            }
+
+            return false;
         }
 
         // Пункт меню 8: завантажує всі три сутності одним викликом у правильному порядку
@@ -220,7 +276,8 @@ namespace VetClinic
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
             int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
             int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, ref int count, ref int nextId,
-            string currentRole)
+            string currentRole,
+            ref bool hasUnsavedChanges)
         {
             if (!IsAdmin(currentRole))
             {
@@ -231,22 +288,24 @@ namespace VetClinic
             LoadAllData(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
                         catIds, catNames, catActive, ref catCount, ref nextCatId,
                         ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                        ref count, ref nextId);
+                        ref count, ref nextId, ref hasUnsavedChanges);
 
             EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive,
-                               ref userCount, ref nextUserId);
+                               ref userCount, ref nextUserId, ref hasUnsavedChanges);
         }
 
         // Завантажує всі три сутності у строгому порядку: користувачі -> довідник видів -> записи прийомів
         static void LoadAllData(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
             int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
-            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, ref int count, ref int nextId)
+            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, ref int count, ref int nextId,
+            ref bool hasUnsavedChanges)
         {
             LoadUsers(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
             LoadCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
             LoadRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                         ref count, ref nextId, catIds, catCount);
+            hasUnsavedChanges = false;
         }
 
         // Зберігає сутність «Користувач» у файл users.txt
@@ -652,7 +711,6 @@ namespace VetClinic
                     continue;
                 }
 
-                // Звіряємо код виду із завантаженим довідником
                 if (catCount > 0 && FindCategoryIndexById(catIds, catCount, speciesId) == -1)
                 {
                     skipped++;
@@ -694,7 +752,8 @@ namespace VetClinic
             string[] roles,
             bool[] userActive,
             ref int userCount,
-            ref int nextUserId)
+            ref int nextUserId,
+            ref bool hasUnsavedChanges)
         {
             if (userCount > 0)
             {
@@ -710,6 +769,7 @@ namespace VetClinic
 
             userCount++;
             nextUserId++;
+            hasUnsavedChanges = true;
 
             Console.WriteLine("Створено першого адміністратора за замовчуванням (логін: admin, пароль: admin).");
         }
@@ -722,7 +782,8 @@ namespace VetClinic
             string[] roles,
             bool[] userActive,
             ref int userCount,
-            ref int nextUserId)
+            ref int nextUserId,
+            ref bool hasUnsavedChanges)
         {
             while (true)
             {
@@ -747,7 +808,7 @@ namespace VetClinic
                 else if (choice == "2")
                 {
                     RegisterUser(userIds, logins, passwordHashes, fullNames, roles, userActive,
-                                 ref userCount, ref nextUserId);
+                                 ref userCount, ref nextUserId, ref hasUnsavedChanges);
                     Pause();
                 }
                 else if (choice == "0")
@@ -798,7 +859,8 @@ namespace VetClinic
             string[] roles,
             bool[] userActive,
             ref int userCount,
-            ref int nextUserId)
+            ref int nextUserId,
+            ref bool hasUnsavedChanges)
         {
             if (userCount == UserCapacity)
             {
@@ -836,12 +898,17 @@ namespace VetClinic
 
             userCount++;
             nextUserId++;
+            hasUnsavedChanges = true;
 
             Console.WriteLine($"\nКористувача «{login}» успішно зареєстровано з роллю «користувач». Тепер увійдіть у систему.");
             return true;
         }
 
-        static void ChangePassword(string currentLogin, int[] passwordHashes, int currentUserIndex)
+        static void ChangePassword(
+            string currentLogin,
+            int[] passwordHashes,
+            int currentUserIndex,
+            ref bool hasUnsavedChanges)
         {
             Console.WriteLine($"=== Зміна пароля ({currentLogin}) ===");
             string currentPassword = ReadPassword("Поточний пароль: ");
@@ -867,6 +934,7 @@ namespace VetClinic
             }
 
             passwordHashes[currentUserIndex] = PasswordHash(newPassword1);
+            hasUnsavedChanges = true;
             Console.WriteLine("Пароль успішно змінено.");
         }
 
@@ -906,10 +974,11 @@ namespace VetClinic
             }
         }
 
-        static void ShowMenu(string currentLogin, string currentRole)
+        static void ShowMenu(string currentLogin, string currentRole, bool hasUnsavedChanges)
         {
             Console.WriteLine("=== Ветеринарна клініка ===");
-            Console.WriteLine($"Користувач: {currentLogin} ({currentRole})");
+            string unsavedMark = hasUnsavedChanges ? " [є незбережені зміни]" : "";
+            Console.WriteLine($"Користувач: {currentLogin} ({currentRole}){unsavedMark}");
             Console.WriteLine("1 — показати всі записи");
 
             if (IsAdmin(currentRole))
@@ -1484,7 +1553,8 @@ namespace VetClinic
             bool[] catActive,
             ref int catCount,
             ref int nextCatId,
-            string currentRole)
+            string currentRole,
+            ref bool hasUnsavedChanges)
         {
             if (!IsAdmin(currentRole))
             {
@@ -1505,11 +1575,11 @@ namespace VetClinic
             }
             else if (action == 2)
             {
-                AddSpecies(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                AddSpecies(catIds, catNames, catActive, ref catCount, ref nextCatId, ref hasUnsavedChanges);
             }
             else
             {
-                DisableSpecies(catIds, catNames, catActive, catCount);
+                DisableSpecies(catIds, catNames, catActive, catCount, ref hasUnsavedChanges);
             }
         }
 
@@ -1539,7 +1609,8 @@ namespace VetClinic
             string[] catNames,
             bool[] catActive,
             ref int catCount,
-            ref int nextCatId)
+            ref int nextCatId,
+            ref bool hasUnsavedChanges)
         {
             if (catCount == CatCapacity)
             {
@@ -1564,11 +1635,17 @@ namespace VetClinic
 
             catCount++;
             nextCatId++;
+            hasUnsavedChanges = true;
 
             Console.WriteLine($"Додано вид «{name}» під кодом №{catIds[catCount - 1]}.");
         }
 
-        static void DisableSpecies(int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        static void DisableSpecies(
+            int[] catIds,
+            string[] catNames,
+            bool[] catActive,
+            int catCount,
+            ref bool hasUnsavedChanges)
         {
             if (catCount == 0)
             {
@@ -1595,6 +1672,7 @@ namespace VetClinic
             }
 
             catActive[index] = false;
+            hasUnsavedChanges = true;
             Console.WriteLine($"Вид «{catNames[index]}» (код №{id}) вимкнено. Нові записи з ним створити не можна, але існуючі збережуть назву.");
         }
 
@@ -1971,7 +2049,8 @@ namespace VetClinic
             string[] catNames,
             bool[] catActive,
             int catCount,
-            string currentRole)
+            string currentRole,
+            ref bool hasUnsavedChanges)
         {
             if (!IsAdmin(currentRole))
             {
@@ -2016,6 +2095,7 @@ namespace VetClinic
             diagnoses[index] = ReadOptionalDiagnosisText("Діагноз", diagnoses[index], 3, 80);
             costs[index] = ReadOptionalDouble("Вартість прийому, грн", 0, 100000, costs[index]);
 
+            hasUnsavedChanges = true;
             Console.WriteLine($"\nЗапис №{ids[index]} успішно оновлено.");
         }
 
@@ -2029,7 +2109,8 @@ namespace VetClinic
             string[] diagnoses,
             double[] costs,
             ref int count,
-            string currentRole)
+            string currentRole,
+            ref bool hasUnsavedChanges)
         {
             if (!IsAdmin(currentRole))
             {
@@ -2074,6 +2155,7 @@ namespace VetClinic
             }
 
             count--;
+            hasUnsavedChanges = true;
             Console.WriteLine($"Запис №{id} видалено. Лишилося записів: {count}.");
         }
 
@@ -2185,7 +2267,8 @@ namespace VetClinic
             string[] catNames,
             bool[] catActive,
             int catCount,
-            string currentRole)
+            string currentRole,
+            ref bool hasUnsavedChanges)
         {
             if (!IsAdmin(currentRole))
             {
@@ -2228,6 +2311,7 @@ namespace VetClinic
 
             count++;
             nextId++;
+            hasUnsavedChanges = true;
 
             string speciesName = GetCategoryName(catIds, catNames, catCount, speciesId);
             Console.WriteLine($"\nДодано запис №{ids[count - 1]} ({speciesName}, кличка: {petName}, власник: {ownerLastName}).");
@@ -2249,7 +2333,8 @@ namespace VetClinic
             bool[] catActive,
             ref int catCount,
             ref int nextCatId,
-            string currentRole)
+            string currentRole,
+            ref bool hasUnsavedChanges)
         {
             if (!IsAdmin(currentRole))
             {
@@ -2268,6 +2353,7 @@ namespace VetClinic
                     catCount++;
                     nextCatId++;
                 }
+                hasUnsavedChanges = true;
                 Console.WriteLine("Довідник видів заповнено 5 базовими позиціями.");
             }
 
@@ -2338,6 +2424,11 @@ namespace VetClinic
                 count++;
                 nextId++;
                 added++;
+            }
+
+            if (added > 0)
+            {
+                hasUnsavedChanges = true;
             }
 
             Console.WriteLine($"Додано тестових записів: {added}. Усього в сховищі: {count}.");
