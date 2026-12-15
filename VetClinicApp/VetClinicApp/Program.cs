@@ -19,12 +19,13 @@ namespace VetClinic
             Console.OutputEncoding = Encoding.UTF8;
             Console.InputEncoding = Encoding.UTF8;
 
-            // Виведення повного шляху до робочої папки файлів даних при запуску
+            // Виведення повних шляхів до всіх трьох файлів даних при запуску
             Console.WriteLine($"Папка збереження даних: {AppDomain.CurrentDomain.BaseDirectory}");
-            Console.WriteLine($"Файл записів: {PathTo("records.txt")}");
+            Console.WriteLine($"  Користувачі: {PathTo("users.txt")}");
+            Console.WriteLine($"  Довідник:    {PathTo("categories.txt")}");
+            Console.WriteLine($"  Записи:      {PathTo("records.txt")}");
             Console.WriteLine();
 
-            // Дні тижня для таблиці розкладу з попередніх робіт
             string[] days = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд" };
 
             // Третя сутність застосунку — «Користувач» (6 паралельних масивів)
@@ -36,9 +37,6 @@ namespace VetClinic
             bool[] userActive = new bool[UserCapacity];
             int userCount = 0;
             int nextUserId = 1;
-
-            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive,
-                               ref userCount, ref nextUserId);
 
             // Друга сутність застосунку — довідник «Вид» тварини (3 паралельні масиви)
             int[] catIds = new int[CatCapacity];
@@ -56,13 +54,19 @@ namespace VetClinic
             DateTime[] visitDates = new DateTime[Capacity];
             string[] diagnoses = new string[Capacity];
             double[] costs = new double[Capacity];
-
             int count = 0;
             int nextId = 1;
 
-            // Автоматичне завантаження записів при старті програми
-            LoadRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+            // Автоматичне завантаження всіх трьох сутностей у правильному порядку:
+            // спершу користувачі, потім довідник видів, потім записи прийомів
+            LoadAllData(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
+                        catIds, catNames, catActive, ref catCount, ref nextCatId,
+                        ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                         ref count, ref nextId);
+
+            // Якщо файл користувачів порожній або відсутній — створюємо першого адміністратора
+            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive,
+                               ref userCount, ref nextUserId);
             Console.WriteLine();
 
             bool appRunning = true;
@@ -117,12 +121,17 @@ namespace VetClinic
                             Pause();
                             break;
                         case "7":
-                            SaveRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                        count, currentRole);
+                            SaveAllDataFromMenu(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                                                catIds, catNames, catActive, catCount,
+                                                ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                                count, currentRole);
                             Pause();
                             break;
                         case "8":
-                            LoadRecordsFromMenu(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                            LoadAllDataFromMenu(userIds, logins, passwordHashes, fullNames, roles, userActive,
+                                                ref userCount, ref nextUserId,
+                                                catIds, catNames, catActive, ref catCount, ref nextCatId,
+                                                ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                                                 ref count, ref nextId, currentRole);
                             Pause();
                             break;
@@ -176,7 +185,323 @@ namespace VetClinic
             return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
         }
 
-        // Зберігає всі записи прийомів у текстовий файл records.txt (по одному рядку на запис)
+        // Пункт меню 7: зберігає всі три сутності одним викликом у правильному порядку
+        static void SaveAllDataFromMenu(
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, int count,
+            string currentRole)
+        {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: збереження даних доступне лише адміністратору.");
+                return;
+            }
+
+            SaveAllData(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                        catIds, catNames, catActive, catCount,
+                        ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, count);
+        }
+
+        // Зберігає користувачів, довідник видів та записи прийомів у відповідні текстові файли
+        static bool SaveAllData(
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, int count)
+        {
+            bool usersOk = SaveUsers(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount);
+            bool catsOk = SaveCategories(catIds, catNames, catActive, catCount);
+            bool recordsOk = SaveRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs, count);
+            return usersOk && catsOk && recordsOk;
+        }
+
+        // Пункт меню 8: завантажує всі три сутності одним викликом у правильному порядку
+        static void LoadAllDataFromMenu(
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
+            int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
+            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, ref int count, ref int nextId,
+            string currentRole)
+        {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: завантаження даних доступне лише адміністратору.");
+                return;
+            }
+
+            LoadAllData(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
+                        catIds, catNames, catActive, ref catCount, ref nextCatId,
+                        ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                        ref count, ref nextId);
+
+            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive,
+                               ref userCount, ref nextUserId);
+        }
+
+        // Завантажує всі три сутності у строгому порядку: користувачі -> довідник видів -> записи прийомів
+        static void LoadAllData(
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
+            int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
+            int[] ids, string[] petNames, int[] speciesIds, int[] ages, string[] ownerLastNames, DateTime[] visitDates, string[] diagnoses, double[] costs, ref int count, ref int nextId)
+        {
+            LoadUsers(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+            LoadCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+            LoadRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                        ref count, ref nextId, catIds, catCount);
+        }
+
+        // Зберігає сутність «Користувач» у файл users.txt
+        static bool SaveUsers(
+            int[] userIds,
+            string[] logins,
+            int[] passwordHashes,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            int userCount)
+        {
+            string path = PathTo("users.txt");
+            string[] lines = new string[userCount];
+
+            for (int i = 0; i < userCount; i++)
+            {
+                lines[i] = userIds[i] + ";"
+                    + logins[i] + ";"
+                    + passwordHashes[i] + ";"
+                    + fullNames[i] + ";"
+                    + roles[i] + ";"
+                    + (userActive[i] ? "1" : "0");
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Збережено користувачів у users.txt: {userCount}.");
+                return true;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Помилка запису у файл users.txt: {ex.Message}");
+                return false;
+            }
+        }
+
+        // Завантажує сутність «Користувач» із файлу users.txt
+        static void LoadUsers(
+            int[] userIds,
+            string[] logins,
+            int[] passwordHashes,
+            string[] fullNames,
+            string[] roles,
+            bool[] userActive,
+            ref int userCount,
+            ref int nextUserId)
+        {
+            string path = PathTo("users.txt");
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл users.txt не знайдено.");
+                return;
+            }
+
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Помилка читання файлу users.txt: {ex.Message}");
+                return;
+            }
+
+            userCount = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (userCount == UserCapacity)
+                {
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 6)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0].Trim(), out int id) || id <= 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string login = Normalize(parts[1]);
+                if (login.Length < 3 || login.Length > 20)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (!int.TryParse(parts[2].Trim(), out int hash))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string fullName = Normalize(parts[3]);
+                if (!LooksLikeName(fullName))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string role = Normalize(parts[4]);
+                if (role != "адміністратор" && role != "користувач")
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string activeToken = parts[5].Trim().ToLower();
+                bool active = (activeToken == "1" || activeToken == "true");
+
+                userIds[userCount] = id;
+                logins[userCount] = login;
+                passwordHashes[userCount] = hash;
+                fullNames[userCount] = fullName;
+                roles[userCount] = role;
+                userActive[userCount] = active;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+
+                userCount++;
+            }
+
+            nextUserId = maxId + 1;
+            Console.WriteLine($"Завантажено користувачів із users.txt: {userCount}."
+                + (skipped > 0 ? $" Пропущено рядків: {skipped}." : ""));
+        }
+
+        // Зберігає довідник видів тварин у файл categories.txt
+        static bool SaveCategories(int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        {
+            string path = PathTo("categories.txt");
+            string[] lines = new string[catCount];
+
+            for (int i = 0; i < catCount; i++)
+            {
+                lines[i] = catIds[i] + ";"
+                    + catNames[i] + ";"
+                    + (catActive[i] ? "1" : "0");
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Збережено позицій довідника у categories.txt: {catCount}.");
+                return true;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Помилка запису у файл categories.txt: {ex.Message}");
+                return false;
+            }
+        }
+
+        // Завантажує довідник видів тварин із файлу categories.txt
+        static void LoadCategories(
+            int[] catIds,
+            string[] catNames,
+            bool[] catActive,
+            ref int catCount,
+            ref int nextCatId)
+        {
+            string path = PathTo("categories.txt");
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл categories.txt не знайдено, довідник видів порожній.");
+                return;
+            }
+
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Помилка читання файлу categories.txt: {ex.Message}");
+                return;
+            }
+
+            catCount = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (catCount == CatCapacity)
+                {
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 3)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0].Trim(), out int id) || id <= 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string name = Normalize(parts[1]);
+                if (!LooksLikeName(name))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string activeToken = parts[2].Trim().ToLower();
+                bool active = (activeToken == "1" || activeToken == "true");
+
+                catIds[catCount] = id;
+                catNames[catCount] = name;
+                catActive[catCount] = active;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+
+                catCount++;
+            }
+
+            nextCatId = maxId + 1;
+            Console.WriteLine($"Завантажено позицій довідника із categories.txt: {catCount}."
+                + (skipped > 0 ? $" Пропущено рядків: {skipped}." : ""));
+        }
+
+        // Зберігає записи прийомів у текстовий файл records.txt
         static bool SaveRecords(
             int[] ids,
             string[] petNames,
@@ -186,15 +511,8 @@ namespace VetClinic
             DateTime[] visitDates,
             string[] diagnoses,
             double[] costs,
-            int count,
-            string currentRole)
+            int count)
         {
-            if (!IsAdmin(currentRole))
-            {
-                Console.WriteLine("Доступ заборонено: збереження даних доступне лише адміністратору.");
-                return false;
-            }
-
             string path = PathTo("records.txt");
             string[] lines = new string[count];
 
@@ -213,7 +531,7 @@ namespace VetClinic
             try
             {
                 File.WriteAllLines(path, lines, Encoding.UTF8);
-                Console.WriteLine($"Збережено записів у {path}: {count}.");
+                Console.WriteLine($"Збережено записів прийомів у records.txt: {count}.");
                 return true;
             }
             catch (IOException ex)
@@ -223,31 +541,7 @@ namespace VetClinic
             }
         }
 
-        // Пункт меню 8 з перевіркою ролі адміністратора
-        static void LoadRecordsFromMenu(
-            int[] ids,
-            string[] petNames,
-            int[] speciesIds,
-            int[] ages,
-            string[] ownerLastNames,
-            DateTime[] visitDates,
-            string[] diagnoses,
-            double[] costs,
-            ref int count,
-            ref int nextId,
-            string currentRole)
-        {
-            if (!IsAdmin(currentRole))
-            {
-                Console.WriteLine("Доступ заборонено: завантаження даних доступне лише адміністратору.");
-                return;
-            }
-
-            LoadRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                        ref count, ref nextId);
-        }
-
-        // Завантажує записи прийомів із файлу records.txt у паралельні масиви
+        // Завантажує записи прийомів із файлу records.txt після завантаження довідника видів
         static void LoadRecords(
             int[] ids,
             string[] petNames,
@@ -258,7 +552,9 @@ namespace VetClinic
             string[] diagnoses,
             double[] costs,
             ref int count,
-            ref int nextId)
+            ref int nextId,
+            int[] catIds,
+            int catCount)
         {
             string path = PathTo("records.txt");
             if (!File.Exists(path))
@@ -291,7 +587,7 @@ namespace VetClinic
 
                 if (count == Capacity)
                 {
-                    Console.WriteLine("Увага: досягнуто максимальну місткість сховища (100 записів), решту рядків пропущено.");
+                    Console.WriteLine("Увага: досягнуто максимальну місткість сховища (100 записів).");
                     break;
                 }
 
@@ -351,6 +647,13 @@ namespace VetClinic
                 if (!double.TryParse(parts[7].Trim(), NumberStyles.Float,
                                      CultureInfo.InvariantCulture, out double cost)
                     || double.IsNaN(cost) || cost < 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                // Звіряємо код виду із завантаженим довідником
+                if (catCount > 0 && FindCategoryIndexById(catIds, catCount, speciesId) == -1)
                 {
                     skipped++;
                     continue;
@@ -626,8 +929,8 @@ namespace VetClinic
 
             if (IsAdmin(currentRole))
             {
-                Console.WriteLine("7 — зберегти записи у файл");
-                Console.WriteLine("8 — завантажити записи з файлу");
+                Console.WriteLine("7 — зберегти у файл (усі три сутності)");
+                Console.WriteLine("8 — завантажити з файлу (усі три сутності)");
                 Console.WriteLine("9 — довідник видів тварин");
             }
 
