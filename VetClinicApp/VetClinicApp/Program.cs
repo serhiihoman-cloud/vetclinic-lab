@@ -1,12 +1,13 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace VetClinic
 {
     internal class Program
     {
-        // Сталі ціни та місткість сховищ
+        // Сталі ціни та місткість сховищ (усі правила з 7–15 лабораторних збережено)
         const double ConsultationFee = 300.0; // вартість консультації, грн
         const double MedicinePerKg = 12.5;    // вартість ліків за 1 кг ваги, грн
         const int Capacity = 100;             // максимальна кількість записів прийомів
@@ -18,47 +19,55 @@ namespace VetClinic
             Console.OutputEncoding = Encoding.UTF8;
             Console.InputEncoding = Encoding.UTF8;
 
+            // Виведення повного шляху до робочої папки файлів даних при запуску
+            Console.WriteLine($"Папка збереження даних: {AppDomain.CurrentDomain.BaseDirectory}");
+            Console.WriteLine($"Файл записів: {PathTo("records.txt")}");
+            Console.WriteLine();
+
             // Дні тижня для таблиці розкладу з попередніх робіт
             string[] days = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд" };
 
             // Третя сутність застосунку — «Користувач» (6 паралельних масивів)
-            int[] userIds = new int[UserCapacity];          // 1. код користувача
-            string[] logins = new string[UserCapacity];       // 2. унікальний логін
-            int[] passwordHashes = new int[UserCapacity];     // 3. числовий відбиток пароля
-            string[] fullNames = new string[UserCapacity];    // 4. прізвище та ім'я
-            string[] roles = new string[UserCapacity];        // 5. роль («адміністратор» / «користувач»)
-            bool[] userActive = new bool[UserCapacity];       // 6. чи активний обліковий запис
-            int userCount = 0;                                // скільки користувачів зареєстровано
-            int nextUserId = 1;                               // лічильник кодів користувачів
+            int[] userIds = new int[UserCapacity];
+            string[] logins = new string[UserCapacity];
+            int[] passwordHashes = new int[UserCapacity];
+            string[] fullNames = new string[UserCapacity];
+            string[] roles = new string[UserCapacity];
+            bool[] userActive = new bool[UserCapacity];
+            int userCount = 0;
+            int nextUserId = 1;
 
-            // При порожньому сховищі програма сама створює першого адміністратора
             EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive,
                                ref userCount, ref nextUserId);
 
             // Друга сутність застосунку — довідник «Вид» тварини (3 паралельні масиви)
-            int[] catIds = new int[CatCapacity];          // код виду
-            string[] catNames = new string[CatCapacity];    // назва виду
-            bool[] catActive = new bool[CatCapacity];       // чи активний вид
+            int[] catIds = new int[CatCapacity];
+            string[] catNames = new string[CatCapacity];
+            bool[] catActive = new bool[CatCapacity];
             int catCount = 0;
             int nextCatId = 1;
 
-            // Паралельні масиви для 8 полів головної сутності «Прийом»
-            int[] ids = new int[Capacity];                  // 1. номер картки
-            string[] petNames = new string[Capacity];       // 2. кличка тварини
-            int[] speciesIds = new int[Capacity];           // 3. код виду (з довідника)
-            int[] ages = new int[Capacity];                 // 4. вік
-            string[] ownerLastNames = new string[Capacity]; // 5. прізвище власника
-            DateTime[] visitDates = new DateTime[Capacity]; // 6. дата прийому
-            string[] diagnoses = new string[Capacity];      // 7. діагноз
-            double[] costs = new double[Capacity];          // 8. вартість, грн
+            // Головна сутність застосунку — «Прийом» (8 паралельних масивів)
+            int[] ids = new int[Capacity];
+            string[] petNames = new string[Capacity];
+            int[] speciesIds = new int[Capacity];
+            int[] ages = new int[Capacity];
+            string[] ownerLastNames = new string[Capacity];
+            DateTime[] visitDates = new DateTime[Capacity];
+            string[] diagnoses = new string[Capacity];
+            double[] costs = new double[Capacity];
 
             int count = 0;
             int nextId = 1;
 
+            // Автоматичне завантаження записів при старті програми
+            LoadRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                        ref count, ref nextId);
+            Console.WriteLine();
+
             bool appRunning = true;
             while (appRunning)
             {
-                // До входу жодна дія головного меню не доступна
                 int currentUserIndex = AuthenticateUser(userIds, logins, passwordHashes, fullNames, roles, userActive,
                                                         ref userCount, ref nextUserId);
                 if (currentUserIndex == -1)
@@ -108,31 +117,41 @@ namespace VetClinic
                             Pause();
                             break;
                         case "7":
-                            ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId, currentRole);
+                            SaveRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                        count, currentRole);
                             Pause();
                             break;
                         case "8":
-                            ShowSummary(ids, speciesIds, costs, count, catIds, catNames, catCount);
+                            LoadRecordsFromMenu(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                                ref count, ref nextId, currentRole);
                             Pause();
                             break;
                         case "9":
+                            ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId, currentRole);
+                            Pause();
+                            break;
+                        case "10":
+                            ShowSummary(ids, speciesIds, costs, count, catIds, catNames, catCount);
+                            Pause();
+                            break;
+                        case "11":
                             SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                                        ref count, ref nextId, catIds, catNames, catActive, ref catCount, ref nextCatId,
                                        currentRole);
                             Pause();
                             break;
-                        case "10":
+                        case "12":
                             RunEncodingExperiment();
                             Pause();
                             break;
-                        case "11":
+                        case "13":
                             ChangePassword(logins[currentUserIndex], passwordHashes, currentUserIndex);
                             Pause();
                             break;
-                        case "12": ShowAbout(); Pause(); break;
-                        case "13": ShowCostTable(currentRole); Pause(); break;
-                        case "14": ShowVisitsTable(catNames, catCount, days, currentRole); Pause(); break;
-                        case "15":
+                        case "14": ShowAbout(); Pause(); break;
+                        case "15": ShowCostTable(currentRole); Pause(); break;
+                        case "16": ShowVisitsTable(catNames, catCount, days, currentRole); Pause(); break;
+                        case "17":
                             sessionActive = false;
                             Console.Clear();
                             break;
@@ -151,13 +170,219 @@ namespace VetClinic
             Console.WriteLine("До побачення.");
         }
 
-        // Перевіряє, чи має поточний користувач права адміністратора
+        // Формує повний шлях до файлу поруч із виконуваним файлом програми
+        static string PathTo(string name)
+        {
+            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
+        }
+
+        // Зберігає всі записи прийомів у текстовий файл records.txt (по одному рядку на запис)
+        static bool SaveRecords(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int count,
+            string currentRole)
+        {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: збереження даних доступне лише адміністратору.");
+                return false;
+            }
+
+            string path = PathTo("records.txt");
+            string[] lines = new string[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i] = ids[i] + ";"
+                    + petNames[i] + ";"
+                    + speciesIds[i] + ";"
+                    + ages[i] + ";"
+                    + ownerLastNames[i] + ";"
+                    + visitDates[i].ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) + ";"
+                    + diagnoses[i] + ";"
+                    + costs[i].ToString(CultureInfo.InvariantCulture);
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Збережено записів у {path}: {count}.");
+                return true;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Помилка запису у файл records.txt: {ex.Message}");
+                return false;
+            }
+        }
+
+        // Пункт меню 8 з перевіркою ролі адміністратора
+        static void LoadRecordsFromMenu(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            ref int count,
+            ref int nextId,
+            string currentRole)
+        {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: завантаження даних доступне лише адміністратору.");
+                return;
+            }
+
+            LoadRecords(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                        ref count, ref nextId);
+        }
+
+        // Завантажує записи прийомів із файлу records.txt у паралельні масиви
+        static void LoadRecords(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            ref int count,
+            ref int nextId)
+        {
+            string path = PathTo("records.txt");
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл records.txt не знайдено, починаємо з порожнього сховища записів.");
+                return;
+            }
+
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Помилка читання файлу records.txt: {ex.Message}");
+                return;
+            }
+
+            count = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (count == Capacity)
+                {
+                    Console.WriteLine("Увага: досягнуто максимальну місткість сховища (100 записів), решту рядків пропущено.");
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 8)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0].Trim(), out int id) || id <= 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string petName = Normalize(parts[1]);
+                if (!LooksLikeName(petName))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (!int.TryParse(parts[2].Trim(), out int speciesId) || speciesId <= 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (!int.TryParse(parts[3].Trim(), out int age) || age < 0 || age > 40)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string ownerLastName = Normalize(parts[4]);
+                if (!LooksLikeName(ownerLastName))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (!DateTime.TryParseExact(parts[5].Trim(), "dd.MM.yyyy", CultureInfo.InvariantCulture,
+                                            DateTimeStyles.None, out DateTime visitDate))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                string diagnosis = Normalize(parts[6]);
+                if (!LooksLikeDiagnosis(diagnosis))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (!double.TryParse(parts[7].Trim(), NumberStyles.Float,
+                                     CultureInfo.InvariantCulture, out double cost)
+                    || double.IsNaN(cost) || cost < 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                ids[count] = id;
+                petNames[count] = petName;
+                speciesIds[count] = speciesId;
+                ages[count] = age;
+                ownerLastNames[count] = ownerLastName;
+                visitDates[count] = visitDate;
+                diagnoses[count] = diagnosis;
+                costs[count] = cost;
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+
+                count++;
+            }
+
+            nextId = maxId + 1;
+            Console.WriteLine($"Завантажено записів із records.txt: {count}."
+                + (skipped > 0 ? $" Пропущено пошкоджених рядків: {skipped}." : ""));
+        }
+
         static bool IsAdmin(string role)
         {
             return role == "адміністратор";
         }
 
-        // Створює першого адміністратора за замовчуванням, якщо сховище користувачів порожнє
         static void EnsureDefaultAdmin(
             int[] userIds,
             string[] logins,
@@ -184,10 +409,8 @@ namespace VetClinic
             nextUserId++;
 
             Console.WriteLine("Створено першого адміністратора за замовчуванням (логін: admin, пароль: admin).");
-            Console.WriteLine();
         }
 
-        // Стартовий екран входу та реєстрації: не пускає в меню без успішної авторизації
         static int AuthenticateUser(
             int[] userIds,
             string[] logins,
@@ -236,7 +459,6 @@ namespace VetClinic
             }
         }
 
-        // Перевіряє логін (без урахування регістру) та відбиток пароля
         static int LoginUser(
             string[] logins,
             int[] passwordHashes,
@@ -265,7 +487,6 @@ namespace VetClinic
             return -1;
         }
 
-        // Реєструє нового користувача (роль завжди «користувач»)
         static bool RegisterUser(
             int[] userIds,
             string[] logins,
@@ -317,7 +538,6 @@ namespace VetClinic
             return true;
         }
 
-        // Пункт меню 11 (Рівень Б): зміна пароля поточного користувача
         static void ChangePassword(string currentLogin, int[] passwordHashes, int currentUserIndex)
         {
             Console.WriteLine($"=== Зміна пароля ({currentLogin}) ===");
@@ -383,7 +603,6 @@ namespace VetClinic
             }
         }
 
-        // Рівень Б: меню будується залежно від ролі того, хто увійшов
         static void ShowMenu(string currentLogin, string currentRole)
         {
             Console.WriteLine("=== Ветеринарна клініка ===");
@@ -407,27 +626,29 @@ namespace VetClinic
 
             if (IsAdmin(currentRole))
             {
-                Console.WriteLine("7 — довідник видів тварин");
+                Console.WriteLine("7 — зберегти записи у файл");
+                Console.WriteLine("8 — завантажити записи з файлу");
+                Console.WriteLine("9 — довідник видів тварин");
             }
 
-            Console.WriteLine("8 — підсумки за записами");
+            Console.WriteLine("10 — підсумки за записами");
 
             if (IsAdmin(currentRole))
             {
-                Console.WriteLine("9 — заповнити тестовими записами");
+                Console.WriteLine("11 — заповнити тестовими записами");
             }
 
-            Console.WriteLine("10 — дослід кодів символів (ASCII / Unicode / UTF-8)");
-            Console.WriteLine("11 — змінити пароль");
-            Console.WriteLine("12 — довідка про застосунок");
+            Console.WriteLine("12 — дослід кодів символів (ASCII / Unicode / UTF-8)");
+            Console.WriteLine("13 — змінити пароль");
+            Console.WriteLine("14 — довідка про застосунок");
 
             if (IsAdmin(currentRole))
             {
-                Console.WriteLine("13 — вартість прийому залежно від ваги тварини");
-                Console.WriteLine("14 — прийоми за видами тварин і днями тижня");
+                Console.WriteLine("15 — вартість прийому залежно від ваги тварини");
+                Console.WriteLine("16 — прийоми за видами тварин і днями тижня");
             }
 
-            Console.WriteLine("15 — вийти з облікового запису");
+            Console.WriteLine("17 — вийти з облікового запису");
             Console.WriteLine("0 — вихід із програми");
             Console.Write("Ваш вибір: ");
         }
@@ -444,7 +665,6 @@ namespace VetClinic
             Console.Clear();
         }
 
-        // Обчислює числовий відбиток пароля на основі кодів символів Unicode
         static int PasswordHash(string password)
         {
             int hash = 7;
@@ -455,7 +675,6 @@ namespace VetClinic
             return hash;
         }
 
-        // Зчитує пароль із клавіатури без показу символів (маскує зірочками)
         static string ReadPassword(string prompt)
         {
             Console.Write(prompt);
@@ -489,7 +708,6 @@ namespace VetClinic
             }
         }
 
-        // Дослід із кодами символів та обсягом у UTF-8
         static void RunEncodingExperiment()
         {
             Console.WriteLine("=== Дослід кодів символів (Unicode та UTF-8) ===");
@@ -809,7 +1027,7 @@ namespace VetClinic
         {
             if (catCount == 0)
             {
-                Console.WriteLine("Довідник видів порожній. Спочатку додайте види у пункті 7.");
+                Console.WriteLine("Довідник видів порожній. Спочатку додайте види у пункті 9.");
                 return;
             }
 
@@ -957,7 +1175,6 @@ namespace VetClinic
             }
         }
 
-        // Захищений за роллю метод керування довідником видів
         static void ManageSpeciesCatalog(
             int[] catIds,
             string[] catNames,
@@ -1437,7 +1654,6 @@ namespace VetClinic
             }
         }
 
-        // Захищений за роллю метод зміни запису
         static void EditVisit(
             int[] ids,
             string[] petNames,
@@ -1500,7 +1716,6 @@ namespace VetClinic
             Console.WriteLine($"\nЗапис №{ids[index]} успішно оновлено.");
         }
 
-        // Захищений за роллю метод видалення запису
         static void DeleteVisit(
             int[] ids,
             string[] petNames,
@@ -1652,7 +1867,6 @@ namespace VetClinic
             }
         }
 
-        // Захищений за роллю метод додавання запису
         static void AddVisit(
             int[] ids,
             string[] petNames,
@@ -1684,7 +1898,7 @@ namespace VetClinic
 
             if (!HasActiveCategory(catActive, catCount))
             {
-                Console.WriteLine("Немає активних видів у довіднику. Спочатку додайте вид у пункті 7.");
+                Console.WriteLine("Немає активних видів у довіднику. Спочатку додайте вид у пункті 9.");
                 return;
             }
 
@@ -1716,7 +1930,6 @@ namespace VetClinic
             Console.WriteLine($"\nДодано запис №{ids[count - 1]} ({speciesName}, кличка: {petName}, власник: {ownerLastName}).");
         }
 
-        // Захищений за роллю метод заповнення тестовими даними
         static void SeedVisits(
             int[] ids,
             string[] petNames,
@@ -1845,7 +2058,7 @@ namespace VetClinic
             Console.WriteLine("{0,-4}{1,-28}{2}", "7", "діагноз", "string");
             Console.WriteLine("{0,-4}{1,-28}{2}", "8", "вартість", "double");
             Console.WriteLine();
-            Console.WriteLine("Поля сутності «Користувач»: код (int), логін (string), відбиток пароля (int), ПІБ (string), роль (string), чи активний (bool).");
+            Console.WriteLine("Файли даних: records.txt, categories.txt, users.txt.");
         }
 
         static void ShowCostTable(string currentRole)
