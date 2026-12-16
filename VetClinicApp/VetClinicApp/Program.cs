@@ -13,24 +13,23 @@ namespace VetClinic
         const int Capacity = 100;             // максимальна кількість записів прийомів
         const int CatCapacity = 20;           // максимальна кількість позицій у довіднику видів
         const int UserCapacity = 50;          // максимальна кількість облікових записів користувачів
-        const string CsvSeparator = ";";      // роздільник стовпців у CSV (для українського Excel)
+        const string CsvSeparator = ";";      // роздільник стовпців у CSV
+        const char CsvSeparatorChar = ';';
 
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
             Console.InputEncoding = Encoding.UTF8;
 
-            // Виведення повних шляхів до робочих файлів при запуску
             Console.WriteLine($"Папка збереження даних: {AppDomain.CurrentDomain.BaseDirectory}");
             Console.WriteLine($"  Користувачі: {PathTo("users.txt")}");
             Console.WriteLine($"  Довідник:    {PathTo("categories.txt")}");
             Console.WriteLine($"  Записи:      {PathTo("records.txt")}");
-            Console.WriteLine($"  Експорт CSV: {PathTo("records.csv")}");
+            Console.WriteLine($"  Файл CSV:    {PathTo("records.csv")}");
             Console.WriteLine();
 
             string[] days = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд" };
 
-            // Третя сутність застосунку — «Користувач» (6 паралельних масивів)
             int[] userIds = new int[UserCapacity];
             string[] logins = new string[UserCapacity];
             int[] passwordHashes = new int[UserCapacity];
@@ -40,14 +39,12 @@ namespace VetClinic
             int userCount = 0;
             int nextUserId = 1;
 
-            // Друга сутність застосунку — довідник «Вид» тварини (3 паралельні масиви)
             int[] catIds = new int[CatCapacity];
             string[] catNames = new string[CatCapacity];
             bool[] catActive = new bool[CatCapacity];
             int catCount = 0;
             int nextCatId = 1;
 
-            // Головна сутність застосунку — «Прийом» (8 паралельних масивів)
             int[] ids = new int[Capacity];
             string[] petNames = new string[Capacity];
             int[] speciesIds = new int[Capacity];
@@ -143,8 +140,8 @@ namespace VetClinic
                             Pause();
                             break;
                         case "9":
-                            ExportCsv(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
-                                      count, currentRole);
+                            CsvExchangeMenu(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                            ref count, ref nextId, catIds, catCount, currentRole, ref hasUnsavedChanges);
                             Pause();
                             break;
                         case "10":
@@ -203,8 +200,48 @@ namespace VetClinic
             return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
         }
 
-        // Екранує значення поля для CSV: спершу подвоює внутрішні лапки, потім огортає в лапки,
-        // якщо значення містить роздільник CsvSeparator, лапки або перенесення рядка
+        // Підменю пункту 9: експорт у CSV або імпорт із CSV
+        static void CsvExchangeMenu(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            ref int count,
+            ref int nextId,
+            int[] catIds,
+            int catCount,
+            string currentRole,
+            ref bool hasUnsavedChanges)
+        {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: обмін даними CSV доступний лише адміністратору.");
+                return;
+            }
+
+            Console.WriteLine("=== Обмін даними у форматі CSV ===");
+            Console.WriteLine("1 — експортувати записи у records.csv");
+            Console.WriteLine("2 — імпортувати записи з records.csv");
+            int action = ReadInt("Оберіть дію", 1, 2);
+            Console.WriteLine();
+
+            if (action == 1)
+            {
+                ExportCsv(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                          count, currentRole);
+            }
+            else
+            {
+                ImportCsv(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                          ref count, ref nextId, catIds, catCount, currentRole, ref hasUnsavedChanges);
+            }
+        }
+
+        // Екранує значення поля для CSV: подвоює лапки й огортає у лапки при наявності роздільника чи лапок
         static string EscapeCsv(string value)
         {
             if (value == null)
@@ -225,8 +262,71 @@ namespace VetClinic
             return "\"" + value.Replace("\"", "\"\"") + "\"";
         }
 
-        // Пункт меню 9: вивантажує всі записи прийомів у файл records.csv із заголовком
-        // і опрацюванням конкретних винятків введення-виведення
+        // Розбирає рядок CSV на масив полів із підтримкою значень у подвійних лапках
+        // (без використання List<T>, тільки масив фіксованої довжини)
+        static bool TrySplitCsvLine(string line, char separator, out string[] fields, out int fieldCount)
+        {
+            fields = new string[16];
+            fieldCount = 0;
+
+            bool inQuotes = false;
+            string current = "";
+
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+
+                if (inQuotes)
+                {
+                    if (c == '"')
+                    {
+                        if (i + 1 < line.Length && line[i + 1] == '"')
+                        {
+                            current += '"';
+                            i++;
+                        }
+                        else
+                        {
+                            inQuotes = false;
+                        }
+                    }
+                    else
+                    {
+                        current += c;
+                    }
+                }
+                else
+                {
+                    if (c == '"')
+                    {
+                        inQuotes = true;
+                    }
+                    else if (c == separator)
+                    {
+                        if (fieldCount < fields.Length)
+                        {
+                            fields[fieldCount] = current;
+                        }
+                        fieldCount++;
+                        current = "";
+                    }
+                    else
+                    {
+                        current += c;
+                    }
+                }
+            }
+
+            if (fieldCount < fields.Length)
+            {
+                fields[fieldCount] = current;
+            }
+            fieldCount++;
+
+            return !inQuotes;
+        }
+
+        // Вивантажує записи прийомів у файл records.csv
         static void ExportCsv(
             int[] ids,
             string[] petNames,
@@ -248,7 +348,6 @@ namespace VetClinic
             string path = PathTo("records.csv");
             string[] lines = new string[count + 1];
 
-            // Рядок 0 — заголовок стовпців для Excel
             lines[0] = string.Join(CsvSeparator, new string[]
             {
                 "Номер", "Кличка", "Код виду", "Вік", "Власник", "Дата", "Діагноз", "Вартість"
@@ -290,7 +389,249 @@ namespace VetClinic
             }
         }
 
-        // Якщо є незбережені зміни, перед виходом питає користувача, чи зберегти дані у файли
+        // Імпортує записи з records.csv, пропускає заголовок і биті рядки та виводить докладний звіт
+        static void ImportCsv(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            ref int count,
+            ref int nextId,
+            int[] catIds,
+            int catCount,
+            string currentRole,
+            ref bool hasUnsavedChanges)
+        {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: імпорт із CSV доступний лише адміністратору.");
+                return;
+            }
+
+            string path = PathTo("records.csv");
+            string[] lines;
+
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (FileNotFoundException)
+            {
+                Console.WriteLine($"Помилка: файл {path} не знайдено.");
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Помилка: папку з CSV-файлом не знайдено.");
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав доступу для читання файлу records.csv.");
+                return;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Не вдалося прочитати CSV-файл: {ex.Message}");
+                Console.WriteLine("Можливо, файл records.csv зараз відкритий в іншій програмі.");
+                return;
+            }
+
+            int totalRead = 0;
+            int accepted = 0;
+            int rejected = 0;
+            string[] rejectReasons = new string[300];
+            int rejectReasonCount = 0;
+
+            bool firstNonEmptyChecked = false;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int lineNumber = i + 1;
+                string rawLine = lines[i];
+
+                if (rawLine.Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                bool quotesClosed = TrySplitCsvLine(rawLine, CsvSeparatorChar, out string[] parts, out int fieldCount);
+
+                // Пропуск заголовка: якщо у першому непорожньому рядку перше поле не ціле число
+                if (!firstNonEmptyChecked)
+                {
+                    firstNonEmptyChecked = true;
+                    if (fieldCount > 0 && !int.TryParse(parts[0].Trim(), out _))
+                    {
+                        continue;
+                    }
+                }
+
+                totalRead++;
+
+                if (!quotesClosed)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: незакриті подвійні лапки";
+                    }
+                    continue;
+                }
+
+                if (fieldCount != 8)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: полів {fieldCount} замість 8";
+                    }
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0].Trim(), out int id) || id <= 0)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: «{parts[0].Trim()}» не є додатним цілим числом (номер картки)";
+                    }
+                    continue;
+                }
+
+                string petName = Normalize(parts[1]);
+                if (!LooksLikeName(petName))
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: некоректна кличка тварини «{parts[1].Trim()}»";
+                    }
+                    continue;
+                }
+
+                if (!int.TryParse(parts[2].Trim(), out int speciesId) || speciesId <= 0)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: «{parts[2].Trim()}» не є числом (код виду)";
+                    }
+                    continue;
+                }
+
+                if (catCount > 0 && FindCategoryIndexById(catIds, catCount, speciesId) == -1)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: код виду {speciesId} відсутній у довіднику";
+                    }
+                    continue;
+                }
+
+                if (!int.TryParse(parts[3].Trim(), out int age) || age < 0 || age > 40)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: некоректний вік «{parts[3].Trim()}» (допустимо 0..40)";
+                    }
+                    continue;
+                }
+
+                string ownerLastName = Normalize(parts[4]);
+                if (!LooksLikeName(ownerLastName))
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: некоректне прізвище власника «{parts[4].Trim()}»";
+                    }
+                    continue;
+                }
+
+                if (!DateTime.TryParseExact(parts[5].Trim(), "dd.MM.yyyy", CultureInfo.InvariantCulture,
+                                            DateTimeStyles.None, out DateTime visitDate)
+                    || visitDate.Year < 2000 || visitDate.Year > 2100)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: дата «{parts[5].Trim()}» не існує або не відповідає формату дд.мм.рррр";
+                    }
+                    continue;
+                }
+
+                string diagnosis = Normalize(parts[6]);
+                if (!LooksLikeDiagnosis(diagnosis))
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: некоректний діагноз «{parts[6].Trim()}»";
+                    }
+                    continue;
+                }
+
+                string costToken = parts[7].Trim().Replace(',', '.');
+                if (!double.TryParse(costToken, NumberStyles.Float, CultureInfo.InvariantCulture, out double cost)
+                    || double.IsNaN(cost) || cost < 0 || cost > 100000)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: «{parts[7].Trim()}» не є коректною вартістю";
+                    }
+                    continue;
+                }
+
+                if (count == Capacity)
+                {
+                    rejected++;
+                    if (rejectReasonCount < rejectReasons.Length)
+                    {
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: сховище заповнене (максимум {Capacity} записів)";
+                    }
+                    continue;
+                }
+
+                // Якщо номер картки з файлу вже зайнятий у поточному сховищі, призначаємо наступний вільний
+                int assignedId = FindIndexById(ids, count, id) == -1 ? id : nextId;
+                if (assignedId >= nextId)
+                {
+                    nextId = assignedId + 1;
+                }
+
+                ids[count] = assignedId;
+                petNames[count] = petName;
+                speciesIds[count] = speciesId;
+                ages[count] = age;
+                ownerLastNames[count] = ownerLastName;
+                visitDates[count] = visitDate;
+                diagnoses[count] = diagnosis;
+                costs[count] = cost;
+
+                count++;
+                accepted++;
+                hasUnsavedChanges = true;
+            }
+
+            Console.WriteLine("=== Звіт про імпорт із CSV ===");
+            Console.WriteLine($"Прочитано рядків даних: {totalRead}");
+            Console.WriteLine($"Прийнято:               {accepted}");
+            Console.WriteLine($"Відкинуто:              {rejected}");
+
+            for (int r = 0; r < rejectReasonCount; r++)
+            {
+                Console.WriteLine($"  - {rejectReasons[r]}");
+            }
+        }
+
         static void ConfirmSaveBeforeExit(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
@@ -1124,7 +1465,7 @@ namespace VetClinic
             {
                 Console.WriteLine("7 — зберегти у файл (усі три сутності)");
                 Console.WriteLine("8 — завантажити з файлу (усі три сутності)");
-                Console.WriteLine("9 — експорт записів у CSV");
+                Console.WriteLine("9 — обмін даними CSV (експорт / імпорт)");
                 Console.WriteLine("10 — довідник видів тварин");
             }
 
@@ -1312,7 +1653,6 @@ namespace VetClinic
             return letterCount >= 2;
         }
 
-        // Дозволяє також крапку з комою та лапки у діагнозі для перевірки екранування CSV
         static bool LooksLikeDiagnosis(string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length < 3)
