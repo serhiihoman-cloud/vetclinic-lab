@@ -7,23 +7,25 @@ namespace VetClinic
 {
     internal class Program
     {
-        // Сталі ціни та місткість сховищ (усі правила з 7–15 лабораторних збережено)
+        // Сталі ціни, місткість сховищ та роздільник формату CSV (усі правила з 7–16 лабораторних збережено)
         const double ConsultationFee = 300.0; // вартість консультації, грн
         const double MedicinePerKg = 12.5;    // вартість ліків за 1 кг ваги, грн
         const int Capacity = 100;             // максимальна кількість записів прийомів
         const int CatCapacity = 20;           // максимальна кількість позицій у довіднику видів
         const int UserCapacity = 50;          // максимальна кількість облікових записів користувачів
+        const string CsvSeparator = ";";      // роздільник стовпців у CSV (для українського Excel)
 
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
             Console.InputEncoding = Encoding.UTF8;
 
-            // Виведення повних шляхів до всіх трьох файлів даних при запуску
+            // Виведення повних шляхів до робочих файлів при запуску
             Console.WriteLine($"Папка збереження даних: {AppDomain.CurrentDomain.BaseDirectory}");
             Console.WriteLine($"  Користувачі: {PathTo("users.txt")}");
             Console.WriteLine($"  Довідник:    {PathTo("categories.txt")}");
             Console.WriteLine($"  Записи:      {PathTo("records.txt")}");
+            Console.WriteLine($"  Експорт CSV: {PathTo("records.csv")}");
             Console.WriteLine();
 
             string[] days = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд" };
@@ -57,18 +59,13 @@ namespace VetClinic
             int count = 0;
             int nextId = 1;
 
-            // Ознака незбережених змін (Рівень Б): встановлюють усі методи, що змінюють дані,
-            // а скидає збереження у файл або завантаження з файлу
             bool hasUnsavedChanges = false;
 
-            // Автоматичне завантаження всіх трьох сутностей у правильному порядку:
-            // користувачі -> довідник видів -> записи прийомів
             LoadAllData(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
                         catIds, catNames, catActive, ref catCount, ref nextCatId,
                         ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                         ref count, ref nextId, ref hasUnsavedChanges);
 
-            // Якщо файл користувачів порожній або відсутній — створюємо першого адміністратора
             EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive,
                                ref userCount, ref nextUserId, ref hasUnsavedChanges);
             Console.WriteLine();
@@ -146,33 +143,38 @@ namespace VetClinic
                             Pause();
                             break;
                         case "9":
+                            ExportCsv(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
+                                      count, currentRole);
+                            Pause();
+                            break;
+                        case "10":
                             ManageSpeciesCatalog(catIds, catNames, catActive, ref catCount, ref nextCatId, currentRole,
                                                  ref hasUnsavedChanges);
                             Pause();
                             break;
-                        case "10":
+                        case "11":
                             ShowSummary(ids, speciesIds, costs, count, catIds, catNames, catCount);
                             Pause();
                             break;
-                        case "11":
+                        case "12":
                             SeedVisits(ids, petNames, speciesIds, ages, ownerLastNames, visitDates, diagnoses, costs,
                                        ref count, ref nextId, catIds, catNames, catActive, ref catCount, ref nextCatId,
                                        currentRole, ref hasUnsavedChanges);
                             Pause();
                             break;
-                        case "12":
+                        case "13":
                             RunEncodingExperiment();
                             Pause();
                             break;
-                        case "13":
+                        case "14":
                             ChangePassword(logins[currentUserIndex], passwordHashes, currentUserIndex,
                                            ref hasUnsavedChanges);
                             Pause();
                             break;
-                        case "14": ShowAbout(); Pause(); break;
-                        case "15": ShowCostTable(currentRole); Pause(); break;
-                        case "16": ShowVisitsTable(catNames, catCount, days, currentRole); Pause(); break;
-                        case "17":
+                        case "15": ShowAbout(); Pause(); break;
+                        case "16": ShowCostTable(currentRole); Pause(); break;
+                        case "17": ShowVisitsTable(catNames, catCount, days, currentRole); Pause(); break;
+                        case "18":
                             sessionActive = false;
                             Console.Clear();
                             break;
@@ -201,7 +203,94 @@ namespace VetClinic
             return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
         }
 
-        // Рівень Б: якщо є незбережені зміни, перед виходом питає користувача, чи зберегти дані у файли
+        // Екранує значення поля для CSV: спершу подвоює внутрішні лапки, потім огортає в лапки,
+        // якщо значення містить роздільник CsvSeparator, лапки або перенесення рядка
+        static string EscapeCsv(string value)
+        {
+            if (value == null)
+            {
+                return "";
+            }
+
+            bool needQuotes = value.Contains(CsvSeparator)
+                              || value.Contains("\"")
+                              || value.Contains("\n")
+                              || value.Contains("\r");
+
+            if (!needQuotes)
+            {
+                return value;
+            }
+
+            return "\"" + value.Replace("\"", "\"\"") + "\"";
+        }
+
+        // Пункт меню 9: вивантажує всі записи прийомів у файл records.csv із заголовком
+        // і опрацюванням конкретних винятків введення-виведення
+        static void ExportCsv(
+            int[] ids,
+            string[] petNames,
+            int[] speciesIds,
+            int[] ages,
+            string[] ownerLastNames,
+            DateTime[] visitDates,
+            string[] diagnoses,
+            double[] costs,
+            int count,
+            string currentRole)
+        {
+            if (!IsAdmin(currentRole))
+            {
+                Console.WriteLine("Доступ заборонено: експорт у CSV доступний лише адміністратору.");
+                return;
+            }
+
+            string path = PathTo("records.csv");
+            string[] lines = new string[count + 1];
+
+            // Рядок 0 — заголовок стовпців для Excel
+            lines[0] = string.Join(CsvSeparator, new string[]
+            {
+                "Номер", "Кличка", "Код виду", "Вік", "Власник", "Дата", "Діагноз", "Вартість"
+            });
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i + 1] = string.Join(CsvSeparator, new string[]
+                {
+                    ids[i].ToString(CultureInfo.InvariantCulture),
+                    EscapeCsv(petNames[i]),
+                    speciesIds[i].ToString(CultureInfo.InvariantCulture),
+                    ages[i].ToString(CultureInfo.InvariantCulture),
+                    EscapeCsv(ownerLastNames[i]),
+                    visitDates[i].ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                    EscapeCsv(diagnoses[i]),
+                    costs[i].ToString("F2", CultureInfo.InvariantCulture)
+                });
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Вивантажено записів у CSV: {count}.");
+                Console.WriteLine($"Файл: {path}");
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Помилка: папку для збереження CSV-файлу не знайдено.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав доступу для запису у файл records.csv.");
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"Не вдалося записати CSV-файл: {ex.Message}");
+                Console.WriteLine("Можливо, файл records.csv зараз відкритий в Excel або іншій програмі.");
+            }
+        }
+
+        // Якщо є незбережені зміни, перед виходом питає користувача, чи зберегти дані у файли
         static void ConfirmSaveBeforeExit(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
@@ -231,7 +320,6 @@ namespace VetClinic
             }
         }
 
-        // Пункт меню 7: зберігає всі три сутності одним викликом у правильному порядку
         static void SaveAllDataFromMenu(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
@@ -251,7 +339,6 @@ namespace VetClinic
                         ref hasUnsavedChanges);
         }
 
-        // Зберігає користувачів, довідник видів та записи прийомів і скидає ознаку незбережених змін
         static bool SaveAllData(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, int userCount,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
@@ -271,7 +358,6 @@ namespace VetClinic
             return false;
         }
 
-        // Пункт меню 8: завантажує всі три сутності одним викликом у правильному порядку
         static void LoadAllDataFromMenu(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
             int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
@@ -294,7 +380,6 @@ namespace VetClinic
                                ref userCount, ref nextUserId, ref hasUnsavedChanges);
         }
 
-        // Завантажує всі три сутності у строгому порядку: користувачі -> довідник видів -> записи прийомів
         static void LoadAllData(
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
             int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
@@ -308,7 +393,6 @@ namespace VetClinic
             hasUnsavedChanges = false;
         }
 
-        // Зберігає сутність «Користувач» у файл users.txt
         static bool SaveUsers(
             int[] userIds,
             string[] logins,
@@ -337,6 +421,16 @@ namespace VetClinic
                 Console.WriteLine($"Збережено користувачів у users.txt: {userCount}.");
                 return true;
             }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Помилка: папку для users.txt не знайдено.");
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав на запис у users.txt.");
+                return false;
+            }
             catch (IOException ex)
             {
                 Console.WriteLine($"Помилка запису у файл users.txt: {ex.Message}");
@@ -344,7 +438,6 @@ namespace VetClinic
             }
         }
 
-        // Завантажує сутність «Користувач» із файлу users.txt
         static void LoadUsers(
             int[] userIds,
             string[] logins,
@@ -366,6 +459,11 @@ namespace VetClinic
             try
             {
                 lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав на читання users.txt.");
+                return;
             }
             catch (IOException ex)
             {
@@ -452,7 +550,6 @@ namespace VetClinic
                 + (skipped > 0 ? $" Пропущено рядків: {skipped}." : ""));
         }
 
-        // Зберігає довідник видів тварин у файл categories.txt
         static bool SaveCategories(int[] catIds, string[] catNames, bool[] catActive, int catCount)
         {
             string path = PathTo("categories.txt");
@@ -471,6 +568,16 @@ namespace VetClinic
                 Console.WriteLine($"Збережено позицій довідника у categories.txt: {catCount}.");
                 return true;
             }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Помилка: папку для categories.txt не знайдено.");
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав на запис у categories.txt.");
+                return false;
+            }
             catch (IOException ex)
             {
                 Console.WriteLine($"Помилка запису у файл categories.txt: {ex.Message}");
@@ -478,7 +585,6 @@ namespace VetClinic
             }
         }
 
-        // Завантажує довідник видів тварин із файлу categories.txt
         static void LoadCategories(
             int[] catIds,
             string[] catNames,
@@ -497,6 +603,11 @@ namespace VetClinic
             try
             {
                 lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав на читання categories.txt.");
+                return;
             }
             catch (IOException ex)
             {
@@ -560,7 +671,6 @@ namespace VetClinic
                 + (skipped > 0 ? $" Пропущено рядків: {skipped}." : ""));
         }
 
-        // Зберігає записи прийомів у текстовий файл records.txt
         static bool SaveRecords(
             int[] ids,
             string[] petNames,
@@ -593,6 +703,16 @@ namespace VetClinic
                 Console.WriteLine($"Збережено записів прийомів у records.txt: {count}.");
                 return true;
             }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Помилка: папку для records.txt не знайдено.");
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав на запис у records.txt.");
+                return false;
+            }
             catch (IOException ex)
             {
                 Console.WriteLine($"Помилка запису у файл records.txt: {ex.Message}");
@@ -600,7 +720,6 @@ namespace VetClinic
             }
         }
 
-        // Завантажує записи прийомів із файлу records.txt після завантаження довідника видів
         static void LoadRecords(
             int[] ids,
             string[] petNames,
@@ -626,6 +745,11 @@ namespace VetClinic
             try
             {
                 lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Помилка: немає прав на читання records.txt.");
+                return;
             }
             catch (IOException ex)
             {
@@ -1000,27 +1124,28 @@ namespace VetClinic
             {
                 Console.WriteLine("7 — зберегти у файл (усі три сутності)");
                 Console.WriteLine("8 — завантажити з файлу (усі три сутності)");
-                Console.WriteLine("9 — довідник видів тварин");
+                Console.WriteLine("9 — експорт записів у CSV");
+                Console.WriteLine("10 — довідник видів тварин");
             }
 
-            Console.WriteLine("10 — підсумки за записами");
+            Console.WriteLine("11 — підсумки за записами");
 
             if (IsAdmin(currentRole))
             {
-                Console.WriteLine("11 — заповнити тестовими записами");
+                Console.WriteLine("12 — заповнити тестовими записами");
             }
 
-            Console.WriteLine("12 — дослід кодів символів (ASCII / Unicode / UTF-8)");
-            Console.WriteLine("13 — змінити пароль");
-            Console.WriteLine("14 — довідка про застосунок");
+            Console.WriteLine("13 — дослід кодів символів (ASCII / Unicode / UTF-8)");
+            Console.WriteLine("14 — змінити пароль");
+            Console.WriteLine("15 — довідка про застосунок");
 
             if (IsAdmin(currentRole))
             {
-                Console.WriteLine("15 — вартість прийому залежно від ваги тварини");
-                Console.WriteLine("16 — прийоми за видами тварин і днями тижня");
+                Console.WriteLine("16 — вартість прийому залежно від ваги тварини");
+                Console.WriteLine("17 — прийоми за видами тварин і днями тижня");
             }
 
-            Console.WriteLine("17 — вийти з облікового запису");
+            Console.WriteLine("18 — вийти з облікового запису");
             Console.WriteLine("0 — вихід із програми");
             Console.Write("Ваш вибір: ");
         }
@@ -1187,6 +1312,7 @@ namespace VetClinic
             return letterCount >= 2;
         }
 
+        // Дозволяє також крапку з комою та лапки у діагнозі для перевірки екранування CSV
         static bool LooksLikeDiagnosis(string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length < 3)
@@ -1203,7 +1329,7 @@ namespace VetClinic
                     letterCount++;
                 }
                 else if (!char.IsDigit(c) && c != ' ' && c != '-' && c != '\'' && c != '’'
-                         && c != '.' && c != ',' && c != '(' && c != ')')
+                         && c != '.' && c != ',' && c != ';' && c != '"' && c != '(' && c != ')')
                 {
                     return false;
                 }
@@ -1399,7 +1525,7 @@ namespace VetClinic
         {
             if (catCount == 0)
             {
-                Console.WriteLine("Довідник видів порожній. Спочатку додайте види у пункті 9.");
+                Console.WriteLine("Довідник видів порожній. Спочатку додайте види у пункті 10.");
                 return;
             }
 
@@ -2284,7 +2410,7 @@ namespace VetClinic
 
             if (!HasActiveCategory(catActive, catCount))
             {
-                Console.WriteLine("Немає активних видів у довіднику. Спочатку додайте вид у пункті 9.");
+                Console.WriteLine("Немає активних видів у довіднику. Спочатку додайте вид у пункті 10.");
                 return;
             }
 
@@ -2378,7 +2504,7 @@ namespace VetClinic
             string[] sampleDiagnoses =
             {
                 "Планова вакцинація",
-                "Огляд та вітаміни",
+                "Огляд; вітаміни",
                 "Корекція дзьоба",
                 "Лікування лапи",
                 "Застуда",
@@ -2452,7 +2578,7 @@ namespace VetClinic
             Console.WriteLine("{0,-4}{1,-28}{2}", "7", "діагноз", "string");
             Console.WriteLine("{0,-4}{1,-28}{2}", "8", "вартість", "double");
             Console.WriteLine();
-            Console.WriteLine("Файли даних: records.txt, categories.txt, users.txt.");
+            Console.WriteLine("Файли даних: records.txt, categories.txt, users.txt, records.csv.");
         }
 
         static void ShowCostTable(string currentRole)
