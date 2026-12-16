@@ -241,7 +241,8 @@ namespace VetClinic
             }
         }
 
-        // Екранує значення поля для CSV: подвоює лапки й огортає у лапки при наявності роздільника чи лапок
+        // Екранує значення поля для CSV: спершу подвоює лапки, потім огортає у лапки,
+        // якщо значення містить роздільник CsvSeparator, лапки або перенесення рядка
         static string EscapeCsv(string value)
         {
             if (value == null)
@@ -263,7 +264,6 @@ namespace VetClinic
         }
 
         // Розбирає рядок CSV на масив полів із підтримкою значень у подвійних лапках
-        // (без використання List<T>, тільки масив фіксованої довжини)
         static bool TrySplitCsvLine(string line, char separator, out string[] fields, out int fieldCount)
         {
             fields = new string[16];
@@ -389,7 +389,8 @@ namespace VetClinic
             }
         }
 
-        // Імпортує записи з records.csv, пропускає заголовок і биті рядки та виводить докладний звіт
+        // Рівень А + Рівень Б: імпорт із CSV із вибором поведінки (додати або замінити),
+        // окремими гілками винятків, контролем переповнення місткості та детальним звітом
         static void ImportCsv(
             int[] ids,
             string[] petNames,
@@ -411,6 +412,13 @@ namespace VetClinic
                 Console.WriteLine("Доступ заборонено: імпорт із CSV доступний лише адміністратору.");
                 return;
             }
+
+            Console.WriteLine("Режим імпорту:");
+            Console.WriteLine("1 — додати прочитані записи до наявних у сховищі");
+            Console.WriteLine("2 — замінити наявні записи даними з CSV-файлу");
+            int importMode = ReadInt("Оберіть режим імпорту", 1, 2);
+            bool replaceMode = (importMode == 2);
+            Console.WriteLine();
 
             string path = PathTo("records.csv");
             string[] lines;
@@ -441,9 +449,17 @@ namespace VetClinic
                 return;
             }
 
+            // У режимі заміни спочатку очищаємо поточні записи в пам'яті
+            if (replaceMode)
+            {
+                count = 0;
+                nextId = 1;
+            }
+
             int totalRead = 0;
             int accepted = 0;
             int rejected = 0;
+            int overflowSkipped = 0;
             string[] rejectReasons = new string[300];
             int rejectReasonCount = 0;
 
@@ -461,7 +477,7 @@ namespace VetClinic
 
                 bool quotesClosed = TrySplitCsvLine(rawLine, CsvSeparatorChar, out string[] parts, out int fieldCount);
 
-                // Пропуск заголовка: якщо у першому непорожньому рядку перше поле не ціле число
+                // Якщо перше поле першого непорожнього рядка не є числом — це заголовок, пропускаємо його
                 if (!firstNonEmptyChecked)
                 {
                     firstNonEmptyChecked = true;
@@ -590,17 +606,18 @@ namespace VetClinic
                     continue;
                 }
 
+                // Перевірка на переповнення місткості сховища (Capacity = 100)
                 if (count == Capacity)
                 {
+                    overflowSkipped++;
                     rejected++;
                     if (rejectReasonCount < rejectReasons.Length)
                     {
-                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: сховище заповнене (максимум {Capacity} записів)";
+                        rejectReasons[rejectReasonCount++] = $"рядок {lineNumber}: сховище заповнене (максимум {Capacity} записів), рядок залишився поза межами";
                     }
                     continue;
                 }
 
-                // Якщо номер картки з файлу вже зайнятий у поточному сховищі, призначаємо наступний вільний
                 int assignedId = FindIndexById(ids, count, id) == -1 ? id : nextId;
                 if (assignedId >= nextId)
                 {
@@ -621,15 +638,28 @@ namespace VetClinic
                 hasUnsavedChanges = true;
             }
 
+            if (replaceMode)
+            {
+                hasUnsavedChanges = true;
+            }
+
             Console.WriteLine("=== Звіт про імпорт із CSV ===");
+            Console.WriteLine($"Режим:                  {(replaceMode ? "заміна наявних записів" : "додавання до наявних записів")}");
             Console.WriteLine($"Прочитано рядків даних: {totalRead}");
             Console.WriteLine($"Прийнято:               {accepted}");
             Console.WriteLine($"Відкинуто:              {rejected}");
+
+            if (overflowSkipped > 0)
+            {
+                Console.WriteLine($"Залишилося поза межами через заповнення сховища: {overflowSkipped}");
+            }
 
             for (int r = 0; r < rejectReasonCount; r++)
             {
                 Console.WriteLine($"  - {rejectReasons[r]}");
             }
+
+            Console.WriteLine($"Усього записів у сховищі тепер: {count}.");
         }
 
         static void ConfirmSaveBeforeExit(
